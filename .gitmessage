@@ -1,0 +1,14 @@
+# <type>(optional-scope): <summary>
+#
+# Common types:
+# feat, fix, docs, style, refactor, test, chore
+#
+# Example:
+# feat(auth): add login rate limiter
+#
+# Why:
+#
+# What:
+#
+# Risk/Impact:
+
