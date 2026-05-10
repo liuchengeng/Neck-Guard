@@ -146,16 +146,16 @@ class PostureAnalyzer:
         "right_hip",
     )
     _DRAW_LABELS = {
-        "left_eye_outer": "左眼外侧",
-        "right_eye_outer": "右眼外侧",
-        "nose_tip": "鼻尖",
-        "chin_center": "下巴",
-        "left_ear": "左耳",
-        "right_ear": "右耳",
-        "left_shoulder": "左肩",
-        "right_shoulder": "右肩",
-        "left_hip": "左髋",
-        "right_hip": "右髋",
+        "left_eye_outer": "Left eye outer",
+        "right_eye_outer": "Right eye outer",
+        "nose_tip": "Nose tip",
+        "chin_center": "Chin",
+        "left_ear": "Left ear",
+        "right_ear": "Right ear",
+        "left_shoulder": "Left shoulder",
+        "right_shoulder": "Right shoulder",
+        "left_hip": "Left hip",
+        "right_hip": "Right hip",
     }
 
     def __init__(
@@ -571,15 +571,15 @@ class PostureAnalyzer:
             labels = ", ".join(
                 self._DRAW_LABELS.get(name, name) for name in missing_required_points[:3]
             )
-            return f"缺少必需点：{labels}"
+            return f"Missing required points: {labels}"
 
         if missing_optional_points:
             labels = ", ".join(
                 self._DRAW_LABELS.get(name, name) for name in missing_optional_points[:3]
             )
-            return f"已就绪，可选点缺失：{labels}"
+            return f"Ready; optional points missing: {labels}"
 
-        return "已就绪，可开始标定"
+        return "Ready for calibration"
 
     @staticmethod
     def _midpoint(first: LandmarkPoint, second: LandmarkPoint) -> LandmarkPoint:

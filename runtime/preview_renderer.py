@@ -9,13 +9,12 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from runtime.guidance import GuidanceHint
 from vision.posture_monitor import FrameAnalysis, FrontMetrics, SideMetrics
 
 if TYPE_CHECKING:
     from runtime.monitoring_session import SessionSnapshot
 
-WINDOW_NAME = "NeckGuard 预览"
+WINDOW_NAME = "NeckGuard Preview"
 
 CANVAS_PADDING = 24
 HEADER_HEIGHT = 96
@@ -81,7 +80,7 @@ class PreviewRenderer:
 
         draw.text(
             (CANVAS_PADDING + 24, CANVAS_PADDING + 18),
-            "NeckGuard 姿势教练",
+            "NeckGuard Posture Coach",
             font=self._fonts["title"],
             fill="#F5F7FA",
         )
@@ -93,9 +92,9 @@ class PreviewRenderer:
         )
 
         right_lines = [
-            f"前视：{'在线' if snapshot.front_online else '离线'}",
-            f"侧视：{'在线' if snapshot.side_online else '离线'}",
-            f"双摄：{'就绪' if snapshot.all_streams_online else '等待'}",
+            f"Front: {'Online' if snapshot.front_online else 'Offline'}",
+            f"Side: {'Online' if snapshot.side_online else 'Offline'}",
+            f"Dual cameras: {'Ready' if snapshot.all_streams_online else 'Waiting'}",
         ]
         anchor_x = CANVAS_WIDTH - CANVAS_PADDING - 24
         for index, text in enumerate(right_lines):
@@ -126,7 +125,7 @@ class PreviewRenderer:
                 width=2,
             )
 
-            title = "前视画面" if stream.role == "front" else "侧视画面"
+            title = "Front View" if stream.role == "front" else "Side View"
             draw.text((x1 + 18, y1 + 14), title, font=self._fonts["header"], fill="#F5F7FA")
 
             status_text, status_fill = self._stream_status(stream)
@@ -155,17 +154,17 @@ class PreviewRenderer:
     ) -> None:
         analysis = stream.analysis
         if not stream.online:
-            draw.text((x, y), "等待摄像头信号。", font=self._fonts["body"], fill="#F0B429")
+            draw.text((x, y), "Waiting for camera signal.", font=self._fonts["body"], fill="#F0B429")
             return
 
         if analysis is None:
-            draw.text((x, y), "正在分析关键点…", font=self._fonts["body"], fill="#9DB2BF")
+            draw.text((x, y), "Analyzing landmarks...", font=self._fonts["body"], fill="#9DB2BF")
             return
 
         if not analysis.calibration_ready:
             self._draw_wrapped_text(
                 draw,
-                f"等待关键点：{analysis.readiness_reason}",
+                f"Waiting for landmarks: {analysis.readiness_reason}",
                 (x, y),
                 max_width=max_x - x,
                 font=self._fonts["small"],
@@ -176,16 +175,16 @@ class PreviewRenderer:
 
         if isinstance(analysis.metrics, FrontMetrics):
             lines = [
-                f"头歪 {self._fmt_deg(analysis.metrics.head_tilt_deg)}   高低肩 {self._fmt_deg(analysis.metrics.shoulder_slope_deg)}",
-                f"头偏移 {self._fmt_ratio(analysis.metrics.head_lateral_shift_ratio)}   肩颈紧张 {self._fmt_ratio(analysis.metrics.shoulder_raise_ratio)}",
+                f"Head tilt {self._fmt_deg(analysis.metrics.head_tilt_deg)}   Uneven shoulders {self._fmt_deg(analysis.metrics.shoulder_slope_deg)}",
+                f"Head shift {self._fmt_ratio(analysis.metrics.head_lateral_shift_ratio)}   Shoulder tension {self._fmt_ratio(analysis.metrics.shoulder_raise_ratio)}",
             ]
         elif isinstance(analysis.metrics, SideMetrics):
             lines = [
-                f"头前伸 {self._fmt_deg(analysis.metrics.craniovertebral_angle_deg)}   低头 {self._fmt_deg(analysis.metrics.head_pitch_deg)}",
-                f"下巴前探 {self._fmt_ratio(analysis.metrics.chin_forward_ratio)}   身体前倾 {self._fmt_deg(analysis.metrics.trunk_forward_deg)}",
+                f"Forward head {self._fmt_deg(analysis.metrics.craniovertebral_angle_deg)}   Head pitch {self._fmt_deg(analysis.metrics.head_pitch_deg)}",
+                f"Chin forward {self._fmt_ratio(analysis.metrics.chin_forward_ratio)}   Trunk lean {self._fmt_deg(analysis.metrics.trunk_forward_deg)}",
             ]
         else:
-            lines = ["指标暂不可用"]
+            lines = ["Metrics unavailable"]
 
         for index, line in enumerate(lines):
             draw.text(
@@ -226,16 +225,16 @@ class PreviewRenderer:
         primary = snapshot.primary_guidance
         draw.text(
             (x1 + 24, y1 + 18),
-            f"当前重点：{primary.title}",
+            f"Main focus: {primary.title}",
             font=self._fonts["header"],
             fill="#FDFDFD",
         )
 
         line_y = y1 + 58
         for line in (
-            f"当前问题：{primary.current_problem}",
-            f"现在怎么调：{primary.action_instruction}",
-            f"恢复标准：{primary.done_check}",
+            f"Current issue: {primary.current_problem}",
+            f"Adjust now: {primary.action_instruction}",
+            f"Recovery check: {primary.done_check}",
         ):
             line_y = self._draw_wrapped_text(
                 draw,
@@ -249,8 +248,8 @@ class PreviewRenderer:
 
         if snapshot.secondary_guidance is not None:
             secondary_text = (
-                f"次要问题：{snapshot.secondary_guidance.title}。"
-                f"{snapshot.secondary_guidance.short_action}。"
+                f"Secondary issue: {snapshot.secondary_guidance.title}. "
+                f"{snapshot.secondary_guidance.short_action}."
             )
             self._draw_wrapped_text(
                 draw,
@@ -264,7 +263,7 @@ class PreviewRenderer:
 
         draw.text(
             (x1 + 24, y2 - 34),
-            f"来源视角：{primary.source_view}",
+            f"Source: {primary.source_view}",
             font=self._fonts["small"],
             fill="#D7E4EA",
         )
@@ -274,8 +273,8 @@ class PreviewRenderer:
         if stream.frame is None:
             placeholder = Image.new("RGB", (width, FRAME_HEIGHT), "#10151D")
             draw = ImageDraw.Draw(placeholder)
-            draw.text((24, 28), "无画面", font=self._fonts["header"], fill="#F5F7FA")
-            draw.text((24, 66), "请检查摄像头连接。", font=self._fonts["body"], fill="#9DB2BF")
+            draw.text((24, 28), "No video", font=self._fonts["header"], fill="#F5F7FA")
+            draw.text((24, 66), "Check the camera connection.", font=self._fonts["body"], fill="#9DB2BF")
             return placeholder
 
         resized = cv2.resize(stream.frame, (width, FRAME_HEIGHT), interpolation=cv2.INTER_AREA)
@@ -284,65 +283,65 @@ class PreviewRenderer:
 
     def _stream_status(self, stream: PreviewStreamState) -> tuple[str, str]:
         if not stream.online:
-            return "离线", "#5A2A2A"
+            return "Offline", "#5A2A2A"
         if stream.analysis is None:
-            return "分析中", "#355C7D"
+            return "Analyzing", "#355C7D"
         if stream.analysis.calibration_ready:
-            return "已就绪", "#23663F"
-        return "等待关键点", "#7A5A18"
+            return "Ready", "#23663F"
+        return "Waiting for landmarks", "#7A5A18"
 
     def _idle_guidance(self, snapshot: "SessionSnapshot") -> tuple[str, str, str]:
         if snapshot.mode == "waiting_cameras":
             return (
-                "等待双摄连接",
-                "请保持前视和侧视两路摄像头都在线，系统才能开始姿势监测。",
-                "建议先检查侧视机位是否仍然对准耳朵到肩膀区域。",
+                "Waiting for both cameras",
+                "Keep both the front and side cameras online before posture monitoring can start.",
+                "Check that the side camera still sees the ear-to-shoulder area.",
             )
         if snapshot.mode == "awaiting_calibration":
             return (
-                "先做一次端正姿势标定",
-                "坐到你认为自然、放松、端正的位置，然后从托盘里点击“开始标定”。",
-                "标定完成后，系统才会依据你的基线提醒。",
+                "Calibrate an upright posture first",
+                "Sit in a natural, relaxed, upright position, then choose Start Calibration from the tray menu.",
+                "After calibration, reminders are based on your personal baseline.",
             )
         if snapshot.mode == "arming":
             return (
-                "准备标定中",
-                "保持端正坐姿，等待前视和侧视都稳定识别到关键点。",
-                "两路都稳定后会自动进入正式标定。",
+                "Preparing calibration",
+                "Hold an upright sitting posture while both views stabilize their required landmarks.",
+                "Calibration starts automatically after both views stay ready.",
             )
         if snapshot.mode == "calibrating":
             return (
-                "标定中，请保持端正",
-                "保持自然端正姿势，不要大幅转头、低头或者耸肩，直到标定结束。",
-                "标定成功后会自动进入监测状态。",
+                "Calibrating - hold steady",
+                "Keep a natural upright posture. Avoid turning, looking down, or shrugging until calibration ends.",
+                "Monitoring starts automatically after a successful calibration.",
             )
         if snapshot.mode == "paused":
             return (
-                "监测已暂停",
-                "当前不会触发姿势提醒。你可以从托盘菜单中继续监测。",
-                "恢复后将沿用当前基线。",
+                "Monitoring is paused",
+                "Posture reminders are currently disabled. Resume monitoring from the tray menu.",
+                "The current baseline will be reused when monitoring resumes.",
             )
         return (
-            "已回到较稳姿势",
-            "姿势暂时比较稳定，继续保持肩膀放松、下巴微收、身体坐回中线。",
-            "如果出现轻微偏姿，底部会先给出无声调整建议。",
+            "Posture is stable",
+            "Keep your shoulders relaxed, chin lightly tucked, and body centered.",
+            "If your posture starts drifting, this card will show silent coaching first.",
         )
 
     @staticmethod
     def _mode_title(mode: str) -> str:
         return {
-            "waiting_cameras": "等待双摄",
-            "awaiting_calibration": "等待标定",
-            "arming": "准备标定",
-            "calibrating": "标定中",
-            "monitoring": "监测中",
-            "alerting": "提醒中",
-            "paused": "已暂停",
+            "waiting_cameras": "Waiting for cameras",
+            "awaiting_calibration": "Awaiting calibration",
+            "arming": "Preparing calibration",
+            "calibrating": "Calibrating",
+            "monitoring": "Monitoring",
+            "alerting": "Alerting",
+            "paused": "Paused",
         }.get(mode, mode)
 
     @staticmethod
     def _fmt_deg(value: float | None) -> str:
-        return "n/a" if value is None else f"{value:.1f}°"
+        return "n/a" if value is None else f"{value:.1f} deg"
 
     @staticmethod
     def _fmt_ratio(value: float | None) -> str:
@@ -369,17 +368,18 @@ class PreviewRenderer:
         line_spacing: int,
     ) -> int:
         x, y = position
-        line_height = self._text_size(draw, "示例文本", font)[1]
-        current = ""
+        line_height = self._text_size(draw, "Sample text", font)[1]
         lines: list[str] = []
+        current = ""
 
-        for char in text:
-            candidate = current + char
+        for word in text.split(" "):
+            candidate = word if not current else f"{current} {word}"
             if current and self._text_size(draw, candidate, font)[0] > max_width:
                 lines.append(current)
-                current = char
+                current = word
             else:
                 current = candidate
+
         if current:
             lines.append(current)
 

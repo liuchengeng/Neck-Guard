@@ -1,155 +1,140 @@
 # NeckGuard
 
-NeckGuard 是一个面向 Windows 日常使用的双摄肩颈姿势提醒工具。
+NeckGuard is a Windows daily-use dual-camera posture reminder for shoulder and neck strain risk.
 
-当前版本不是单纯的“关键点演示”，而是一个托盘常驻的桌面应用：
+The current version is no longer a simple landmark demo. It runs as a tray-based desktop app that:
 
-- 同时使用前视和侧视摄像头
-- 先做一次端正姿势标定
-- 持续监测肩颈相关偏姿
-- 在接近阈值时给出中文调整建议
-- 在持续超阈值时发出托盘提醒和提示音
+- Uses front-view and side-view cameras at the same time.
+- Starts monitoring only after a manual upright-posture calibration.
+- Tracks shoulder and neck posture deviations against your personal baseline.
+- Shows coaching guidance before a full alert is triggered.
+- Sends lightweight tray notifications and short sounds when posture stays outside the threshold.
 
-## 当前定位
+## Current Scope
 
-这个仓库当前更接近 `daily-use desktop app`，不是最初的 `pose monitor MVP`。
+This repository is now a daily-use desktop app rather than the original pose monitor MVP.
 
-主入口已经切换为：
+Main entry points:
 
-- `app.py`：单实例启动入口
-- `runtime/`：托盘、预览、监测状态机、设置窗口
-- `vision/posture_monitor.py`：Pose + Face 融合分析
-- `camera/capture.py`：双摄采集与后端回退
-- `utils/`：设置、日志、路径、Windows 集成
+- `app.py`: single-instance startup entry.
+- `runtime/`: tray controller, preview renderer, monitoring state machine, and settings window.
+- `vision/posture_monitor.py`: fused Pose + Face analysis.
+- `camera/capture.py`: dual-camera capture and backend fallback.
+- `utils/`: settings, logging, paths, and Windows integration.
 
-## 主要功能
+## Features
 
-- 双摄在线检查与自动重连
-- 手动标定端正姿势
-- 前视 / 侧视专用点位与姿态指标
-- 中文教练式预览 UI
-- 中文动作建议
-- 报警触发时间可调
-- 托盘常驻、全局快捷键、开机启动
-- Windows one-folder 打包
+- Dual-camera health checks and automatic reconnection.
+- Manual upright-posture calibration.
+- Dedicated front-view and side-view posture landmarks.
+- Coaching-style preview window.
+- Actionable posture adjustment guidance.
+- Configurable alert trigger duration.
+- Tray residency, global hotkey, and optional startup launch.
+- Windows one-folder build output.
 
-## 项目结构
+## Project Structure
 
 ```text
 Neck-Guard/
-├─ app.py
-├─ requirements.txt
-├─ build_windows.ps1
-├─ camera/
-│  └─ capture.py
-├─ runtime/
-│  ├─ app_controller.py
-│  ├─ monitoring_session.py
-│  ├─ preview_renderer.py
-│  ├─ settings_window.py
-│  ├─ tray_controller.py
-│  └─ guidance.py
-├─ utils/
-│  ├─ app_paths.py
-│  ├─ logging_setup.py
-│  ├─ settings_store.py
-│  ├─ single_instance.py
-│  ├─ windows_integration.py
-│  ├─ windows_ui.py
-│  └─ config/
-└─ vision/
-   └─ posture_monitor.py
+|-- app.py
+|-- requirements.txt
+|-- build_windows.ps1
+|-- camera/
+|   `-- capture.py
+|-- runtime/
+|   |-- app_controller.py
+|   |-- monitoring_session.py
+|   |-- preview_renderer.py
+|   |-- settings_window.py
+|   |-- tray_controller.py
+|   `-- guidance.py
+|-- utils/
+|   |-- app_paths.py
+|   |-- logging_setup.py
+|   |-- settings_store.py
+|   |-- single_instance.py
+|   |-- windows_integration.py
+|   |-- windows_ui.py
+|   `-- config/
+`-- vision/
+    `-- posture_monitor.py
 ```
 
-## 运行环境
+## Requirements
 
-- Windows 11 优先
-- Python 3.12 推荐
-- 两路可用摄像头
+- Windows 11 preferred.
+- Python 3.12 recommended.
+- Two available cameras.
 
-## 本地运行
+## Run Locally
 
-1. 创建虚拟环境
+1. Create a virtual environment.
 
 ```powershell
 python -m venv .venv
 ```
 
-2. 激活
+2. Activate it.
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
-3. 安装依赖
+3. Install dependencies.
 
 ```powershell
 pip install -r requirements.txt
 ```
 
-4. 启动
+4. Start the app.
 
 ```powershell
 python app.py
 ```
 
-如果你不想激活环境，也可以直接运行：
+If you do not want to activate the environment, run:
 
 ```powershell
 .\.venv\Scripts\python.exe app.py
 ```
 
-## 打包
+## Build
 
-Windows 打包脚本：
+Windows packaging script:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
 ```
 
-输出目录：
+Output directory:
 
 ```text
 dist/NeckGuard/
 ```
 
-## 使用说明
+## Usage
 
-- 启动后默认进入托盘
-- 托盘菜单可以开始标定、暂停监测、显示预览、打开提醒设置
-- 默认正式报警时间为 `3.0` 秒
-- 预览窗口底部会优先显示“怎么调”的中文指导
+- The app starts in the system tray by default.
+- Use the tray menu to start calibration, pause monitoring, show the preview, or open alert settings.
+- The default full-alert trigger duration is `3.0` seconds.
+- The preview window prioritizes coaching guidance over raw debug output.
 
-## 本地配置与数据
+## Local Settings And Data
 
-- 设置文件：`%APPDATA%\NeckGuard\settings.json`
-- 日志目录：`%LOCALAPPDATA%\NeckGuard\logs`
-- 模型缓存：`%LOCALAPPDATA%\NeckGuard\models`
+- Settings file: `%APPDATA%\NeckGuard\settings.json`
+- Log directory: `%LOCALAPPDATA%\NeckGuard\logs`
+- Model cache: `%LOCALAPPDATA%\NeckGuard\models`
 
-姿势基线只保存在当前进程内存里，重启后需要重新标定。
+The posture baseline is kept only in the current process memory. Restarting the app requires recalibration.
 
-## 分支建议
+## Branching
 
-当前仓库已经从最初 MVP 演进为大改版本，所以推荐这样管理：
+Recommended branch policy:
 
-- `main`
-  - 只保留可直接运行、文档同步、已做基本打包验证的版本
-- `feat/*`
-  - 承载 UI、提醒逻辑、算法调整、托盘交互等较大改动
-- `fix/*`
-  - 用于修单点 bug
-- `chore/*`
-  - 用于构建、依赖、文档和仓库整理
+- `main`: runnable, documented, and basically validated versions only.
+- `feat/*`: larger UI, alert logic, algorithm, or tray interaction changes.
+- `fix/*`: focused bug fixes.
+- `chore/*`: build, dependency, documentation, and repository maintenance.
 
-## 现在是否适合直接推 main
-
-如果只是“功能已经能跑”，还不够直接推 `main`。
-
-更合理的流程是：
-
-1. 先把当前版本作为 `feat/*` 分支推上去
-2. 做一次完整自测
-3. 确认 README / CONTRIBUTING / 打包链路一致
-4. 再合并回 `main`
-
-也就是说，这个版本已经适合做 `feature branch` 推送；是否直接进 `main`，取决于你是否把它视为“当前稳定主线”。
+For a change to land directly on `main`, it should not require extra explanation about which entry point to use, which old files are obsolete, or how to package the app.

@@ -81,22 +81,22 @@ class TrayController:
             autostart_enabled = self._autostart_enabled
 
         paused = snapshot.paused if snapshot is not None else False
-        preview_label = "隐藏预览" if preview_visible else "显示预览"
-        pause_label = "继续监测" if paused else "暂停监测"
+        preview_label = "Hide Preview" if preview_visible else "Show Preview"
+        pause_label = "Resume Monitoring" if paused else "Pause Monitoring"
         calibrate_enabled = snapshot is None or not paused
 
         return pystray.Menu(
-            pystray.MenuItem("开始标定", self._handle_start_calibration, enabled=calibrate_enabled),
+            pystray.MenuItem("Start Calibration", self._handle_start_calibration, enabled=calibrate_enabled),
             pystray.MenuItem(pause_label, self._handle_toggle_pause),
             pystray.MenuItem(preview_label, self._handle_toggle_preview),
-            pystray.MenuItem("提醒设置", self._handle_open_settings),
+            pystray.MenuItem("Alert Settings", self._handle_open_settings),
             pystray.MenuItem(
-                "开机启动",
+                "Launch at Startup",
                 self._handle_toggle_autostart,
                 checked=lambda _: autostart_enabled,
             ),
-            pystray.MenuItem("打开日志目录", self._handle_open_logs),
-            pystray.MenuItem("退出", self._handle_exit),
+            pystray.MenuItem("Open Log Folder", self._handle_open_logs),
+            pystray.MenuItem("Exit", self._handle_exit),
         )
 
     def _handle_start_calibration(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:

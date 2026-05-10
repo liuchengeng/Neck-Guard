@@ -1,50 +1,47 @@
 # Contributing Guide
 
-这个仓库已经不再是最初的单文件姿态检测原型，而是一个 Windows 托盘常驻应用。协作时请以“可运行、可打包、可维护”为第一优先级。
+This repository is now a Windows tray application, not the original single-file posture detection prototype. Contributions should prioritize runnable, packageable, and maintainable changes.
 
-## 分支策略
+## Branch Policy
 
-- `main`
-  - 只保留当前稳定主线
-  - 必须满足：可启动、文档同步、至少做过一次本地打包或运行验证
-- `feat/*`
-  - 新功能、大改 UI、提醒逻辑、状态机、分析链路调整
-- `fix/*`
-  - 明确 bug 修复
-- `chore/*`
-  - 构建、依赖、仓库整理、文档维护
+- `main`: current stable line only. It must start successfully, match the documentation, and have at least basic local runtime or packaging validation.
+- `feat/*`: new features, significant UI work, alert logic changes, state machine changes, or analysis pipeline changes.
+- `fix/*`: focused bug fixes.
+- `chore/*`: build, dependency, repository, and documentation maintenance.
 
-推荐流程：
+Recommended workflow:
 
-1. 拉取最新主线
+1. Pull the latest main branch.
 
 ```bash
 git pull --rebase origin main
 ```
 
-2. 从主线切分支
+2. Create a branch from main.
 
 ```bash
 git switch -c feat/<topic>
 ```
 
-3. 本地验证
+3. Validate locally.
 
-至少完成以下其中一项：
+Run at least one of the following, depending on the change:
 
-- `python app.py`
-- `python -m py_compile ...`
-- `powershell -ExecutionPolicy Bypass -File .\build_windows.ps1`
+```bash
+python app.py
+python -m py_compile app.py runtime/*.py camera/*.py utils/*.py vision/*.py
+powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
+```
 
-4. 小步提交
+4. Commit in small, reviewable steps.
 
-提交信息格式：
+Commit message format:
 
 ```text
 type(scope): summary
 ```
 
-例如：
+Examples:
 
 ```text
 feat(runtime): add tray-based coaching preview
@@ -52,55 +49,42 @@ fix(capture): improve dual-camera backend fallback
 docs(readme): update app architecture and usage
 ```
 
-5. 推送分支并发起 PR
+5. Push the branch and open a pull request.
 
-## 提交前检查
+## Pre-Push Checklist
 
-推送到 `main` 前，请至少确认：
+Before pushing to `main`, confirm:
 
-- 应用能正常启动
-- 双摄状态机没有明显回归
-- README 与当前真实结构一致
-- 打包脚本没有失效
-- 没有把 `dist/`、`build/`、`.venv/` 这类生成物带进提交
+- The app can start.
+- The dual-camera state machine has no obvious regression.
+- `README.md` matches the current app structure.
+- Packaging scripts still work when the change affects packaging.
+- Generated artifacts such as `dist/`, `build/`, `.venv/`, logs, cached models, and generated `.spec` files are not committed.
 
-## 文档要求
+## Documentation Requirements
 
-以下变更必须同步更新文档：
+Update documentation when changing:
 
-- 入口方式变化
-- 打包方式变化
-- 配置文件位置变化
-- 主要交互方式变化
-- 分支策略变化
+- Startup entry points.
+- Packaging flow.
+- Settings file locations.
+- Major user interactions.
+- Branching or release policy.
 
-优先更新：
+Primary files to update:
 
 - `README.md`
 - `CONTRIBUTING.md`
 
-## 代码约定
+## Code Conventions
 
-- 保持 Windows 桌面场景优先
-- 尽量避免把 UI、状态机、姿态分析耦合在一个文件
-- 新增用户可见行为时，优先给出中文提示
-- 保持生成物与源码分离
+- Keep the Windows desktop use case first.
+- Avoid coupling UI, app lifecycle, monitoring state, and posture analysis in one file.
+- Keep user-visible text in English.
+- Keep generated artifacts separate from source code.
 
-## 不应提交的内容
+## Main Merge Bar
 
-- `dist/`
-- `build/`
-- `.venv/`
-- 日志文件
-- 本地缓存模型
-- 自动生成的 `.spec` 文件
+Use `feat/*` first for large work. Merge into `main` after self-testing, documentation updates, and basic runtime or packaging validation.
 
-## 合并到 main 的建议门槛
-
-当前仓库更适合采用“先 feature、后 main”的方式：
-
-1. 新功能先进入 `feat/*`
-2. 完成自测与文档同步
-3. 再合并到 `main`
-
-如果一个版本还需要你额外解释“现在入口在哪、旧文件还用不用、怎么打包”，那它通常还不应该直接进 `main`。
+If a version still needs extra explanation about where to start it, which old files still matter, or how to package it, it usually should not go directly to `main`.
