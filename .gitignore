@@ -26,10 +26,12 @@ build/
 out/
 target/
 coverage/
+*.task
+__pycache__/
+*.py[cod]
 
 # IDE/editor
 .idea/
 .vscode/
 *.swp
 *.swo
-

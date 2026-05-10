@@ -22,4 +22,5 @@ assignees: ""
 
 - OS:
 - Version/Commit:
-
+- Python version:
+- Camera device:

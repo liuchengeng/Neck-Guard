@@ -1,53 +1,96 @@
 # NeckGuard
 
-本仓库已初始化为可长期维护的 Git 项目，默认分支为 `main`，并包含基础协作规范。
+NeckGuard 是一个轻量级桌面姿态监测原型，使用笔记本前置摄像头进行实时上半身姿态检测，并在画面中叠加骨架关键点。
 
-## 快速开始
+## 功能概览
 
-1. 查看状态
-   - `git status`
-2. 新建功能分支
-   - `git switch -c feat/<short-topic>`
-3. 提交变更
-   - `git add .`
-   - `git commit`
-4. 合并到 `main`（推荐通过 PR）
+- Python 实现
+- OpenCV 采集摄像头画面
+- MediaPipe Pose 实时推理
+- 实时绘制姿态骨架
+- 按 `q` 退出
 
-## 提交规范
+## 项目结构
 
-建议使用以下格式：
-
-- `feat(scope): ...`
-- `fix(scope): ...`
-- `docs: ...`
-- `refactor: ...`
-- `test: ...`
-- `chore: ...`
-
-仓库已配置 `commit.template=.gitmessage`，执行 `git commit` 时会自动带出模板。
-
-## 分支规范
-
-- `main`: 稳定分支
-- `feat/*`: 新功能
-- `fix/*`: 缺陷修复
-- `chore/*`: 运维或杂项
-
-## 接入 GitHub
-
-在 GitHub 创建空仓库后执行：
-
-```bash
-git remote add origin <your-repo-url>
-git push -u origin main
+```text
+NeckGuard/
+├─ app.py
+├─ requirements.txt
+├─ camera/
+│  ├─ __init__.py
+│  └─ capture.py
+├─ vision/
+│  ├─ __init__.py
+│  └─ pose_detector.py
+└─ utils/
+   ├─ __init__.py
+   └─ config/
+      └─ __init__.py
 ```
 
-后续常用：
+## 环境要求
+
+- Windows / macOS / Linux
+- Python 3.11+
+- 可用摄像头设备
+
+## 安装与运行
+
+1. 创建虚拟环境
 
 ```bash
-git push
-git pull --rebase
+python -m venv .venv
 ```
 
-更多协作细节见 `CONTRIBUTING.md`。
+2. 激活虚拟环境
 
+Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+macOS/Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+3. 安装依赖
+
+```bash
+pip install -r requirements.txt
+```
+
+4. 运行程序
+
+```bash
+python app.py
+```
+
+如果你的终端中 `python` 还不可用，可直接使用：
+
+```powershell
+.\.venv\Scripts\python.exe app.py
+```
+
+## 使用说明
+
+- 启动后会打开窗口 `NeckGuard`
+- 画面中检测到人体时会显示姿态关键点与连线
+- 按 `q` 退出程序
+
+## 注意事项
+
+- 默认摄像头索引是 `0`，如需切换设备可修改 `app.py` 中 `CameraCapture(camera_index=0)`。
+- 在部分 MediaPipe 发行形态下，首次运行会自动下载 Pose 模型文件到 `utils/config/`（已通过 `.gitignore` 忽略，不会进入版本库）。
+
+## Git 协作规范（简版）
+
+- 默认分支：`main`
+- 功能分支：`feat/*`
+- 修复分支：`fix/*`
+- 维护分支：`chore/*`
+- 提交格式：`type(scope): summary`
+
+详细协作流程见 `CONTRIBUTING.md`。
