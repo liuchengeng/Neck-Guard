@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+
+import pystray
+from PIL import Image, ImageDraw
+
+from runtime.monitoring_session import SessionSnapshot
+
+LOGGER = logging.getLogger(__name__)
+
+
+class TrayController:
+    def __init__(
+        self,
+        *,
+        on_start_calibration: Callable[[], None],
+        on_toggle_pause: Callable[[], None],
+        on_toggle_preview: Callable[[], None],
+        on_open_settings: Callable[[], None],
+        on_toggle_autostart: Callable[[], None],
+        on_open_logs: Callable[[], None],
+        on_exit: Callable[[], None],
+    ) -> None:
+        self._lock = threading.Lock()
+        self._snapshot: SessionSnapshot | None = None
+        self._preview_visible = False
+        self._autostart_enabled = False
+        self._on_start_calibration = on_start_calibration
+        self._on_toggle_pause = on_toggle_pause
+        self._on_toggle_preview = on_toggle_preview
+        self._on_open_settings = on_open_settings
+        self._on_toggle_autostart = on_toggle_autostart
+        self._on_open_logs = on_open_logs
+        self._on_exit = on_exit
+        self.icon = pystray.Icon(
+            "NeckGuard",
+            self._create_icon("gray"),
+            "NeckGuard",
+            menu=self._build_menu(),
+        )
+
+    def run(self) -> None:
+        self.icon.run()
+
+    def stop(self) -> None:
+        try:
+            self.icon.stop()
+        except Exception:  # pragma: no cover - pystray stop depends on backend state.
+            LOGGER.exception("Failed to stop tray icon cleanly")
+
+    def update(
+        self,
+        snapshot: SessionSnapshot,
+        *,
+        preview_visible: bool,
+        autostart_enabled: bool,
+    ) -> None:
+        with self._lock:
+            self._snapshot = snapshot
+            self._preview_visible = preview_visible
+            self._autostart_enabled = autostart_enabled
+
+        self.icon.icon = self._create_icon(snapshot.tray_state)
+        self.icon.title = f"NeckGuard | {snapshot.status_message}"
+        self.icon.menu = self._build_menu()
+        self.icon.update_menu()
+
+    def notify(self, title: str, message: str) -> None:
+        try:
+            self.icon.notify(message, title)
+        except Exception:  # pragma: no cover - OS notification APIs vary.
+            LOGGER.exception("Tray notification failed: %s", message)
+
+    def _build_menu(self) -> pystray.Menu:
+        with self._lock:
+            snapshot = self._snapshot
+            preview_visible = self._preview_visible
+            autostart_enabled = self._autostart_enabled
+
+        paused = snapshot.paused if snapshot is not None else False
+        preview_label = "隐藏预览" if preview_visible else "显示预览"
+        pause_label = "继续监测" if paused else "暂停监测"
+        calibrate_enabled = snapshot is None or not paused
+
+        return pystray.Menu(
+            pystray.MenuItem("开始标定", self._handle_start_calibration, enabled=calibrate_enabled),
+            pystray.MenuItem(pause_label, self._handle_toggle_pause),
+            pystray.MenuItem(preview_label, self._handle_toggle_preview),
+            pystray.MenuItem("提醒设置", self._handle_open_settings),
+            pystray.MenuItem(
+                "开机启动",
+                self._handle_toggle_autostart,
+                checked=lambda _: autostart_enabled,
+            ),
+            pystray.MenuItem("打开日志目录", self._handle_open_logs),
+            pystray.MenuItem("退出", self._handle_exit),
+        )
+
+    def _handle_start_calibration(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_start_calibration()
+
+    def _handle_toggle_pause(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_toggle_pause()
+
+    def _handle_toggle_preview(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_toggle_preview()
+
+    def _handle_open_settings(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_open_settings()
+
+    def _handle_toggle_autostart(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_toggle_autostart()
+
+    def _handle_open_logs(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_open_logs()
+
+    def _handle_exit(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_exit()
+
+    @staticmethod
+    def _create_icon(state: str) -> Image.Image:
+        color_map = {
+            "gray": "#7A7A7A",
+            "blue": "#3C78D8",
+            "green": "#3AA655",
+            "red": "#D64541",
+        }
+        color = color_map.get(state, color_map["gray"])
+        image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((8, 8, 56, 56), fill=color)
+        draw.ellipse((20, 20, 44, 44), fill="white")
+        draw.ellipse((26, 26, 38, 38), fill=color)
+        return image

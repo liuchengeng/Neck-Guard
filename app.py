@@ -1,41 +1,26 @@
 from __future__ import annotations
 
-import cv2
+import logging
 
-from camera.capture import CameraCapture
-from vision.pose_detector import PoseDetector
+from runtime.app_controller import AppController
+from utils.single_instance import SingleInstanceGuard
 
 
 def main() -> None:
-    camera = CameraCapture(camera_index=0)
-    pose_detector = PoseDetector()
-
-    if not camera.open():
-        print("Error: Could not open webcam.")
-        pose_detector.close()
+    instance_guard = SingleInstanceGuard()
+    if not instance_guard.acquire():
+        instance_guard.notify_already_running()
         return
 
-    print("NeckGuard is running. Press 'q' to quit.")
-
+    controller = AppController()
     try:
-        while True:
-            success, frame = camera.read()
-            if not success or frame is None:
-                print("Warning: Failed to read frame from webcam. Exiting.")
-                break
-
-            results = pose_detector.process(frame)
-            output_frame = pose_detector.draw(frame, results)
-
-            cv2.imshow("NeckGuard", output_frame)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
-                break
+        controller.run()
+    except KeyboardInterrupt:
+        logging.getLogger(__name__).info("Interrupted by user")
     finally:
-        camera.release()
-        pose_detector.close()
-        cv2.destroyAllWindows()
+        controller.stop()
+        instance_guard.release()
 
 
 if __name__ == "__main__":
     main()
-

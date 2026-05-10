@@ -26,6 +26,7 @@ build/
 out/
 target/
 coverage/
+*.spec
 *.task
 __pycache__/
 *.py[cod]

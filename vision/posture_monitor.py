@@ -1,0 +1,623 @@
+from __future__ import annotations
+
+import logging
+import math
+import shutil
+import time
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Literal, Optional
+from urllib.error import URLError
+from urllib.request import urlretrieve
+
+import cv2
+import mediapipe as mp
+import numpy as np
+from mediapipe.tasks.python import BaseOptions
+from mediapipe.tasks.python import vision as mp_vision
+
+from utils.app_paths import find_bundled_model, get_models_dir
+
+CameraRole = Literal["front", "side"]
+VisibleSide = Literal["left", "right"]
+
+LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class LandmarkPoint:
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
+class ViewLandmarks:
+    role: CameraRole
+    points: dict[str, LandmarkPoint]
+    missing_points: tuple[str, ...]
+
+    @property
+    def is_complete(self) -> bool:
+        return not self.missing_points
+
+
+@dataclass(frozen=True)
+class FrontMetrics:
+    head_tilt_deg: Optional[float]
+    shoulder_slope_deg: Optional[float]
+    trunk_lateral_deg: Optional[float]
+    head_lateral_shift_ratio: Optional[float]
+    shoulder_raise_ratio: Optional[float]
+
+    def as_dict(self) -> dict[str, float]:
+        values = {
+            "head_tilt_deg": self.head_tilt_deg,
+            "shoulder_slope_deg": self.shoulder_slope_deg,
+            "trunk_lateral_deg": self.trunk_lateral_deg,
+            "head_lateral_shift_ratio": self.head_lateral_shift_ratio,
+            "shoulder_raise_ratio": self.shoulder_raise_ratio,
+        }
+        return {name: value for name, value in values.items() if value is not None}
+
+
+@dataclass(frozen=True)
+class SideMetrics:
+    craniovertebral_angle_deg: Optional[float]
+    head_pitch_deg: Optional[float]
+    trunk_forward_deg: Optional[float]
+    forward_head_ratio: Optional[float]
+    chin_forward_ratio: Optional[float]
+    neck_compaction_ratio: Optional[float]
+
+    def as_dict(self) -> dict[str, float]:
+        values = {
+            "craniovertebral_angle_deg": self.craniovertebral_angle_deg,
+            "head_pitch_deg": self.head_pitch_deg,
+            "trunk_forward_deg": self.trunk_forward_deg,
+            "forward_head_ratio": self.forward_head_ratio,
+            "chin_forward_ratio": self.chin_forward_ratio,
+            "neck_compaction_ratio": self.neck_compaction_ratio,
+        }
+        return {name: value for name, value in values.items() if value is not None}
+
+
+@dataclass(frozen=True)
+class PostureBaseline:
+    front: FrontMetrics
+    side: SideMetrics
+
+
+@dataclass(frozen=True)
+class AlertState:
+    metric_key: str
+    message: str
+    triggered_at: float
+    cooldown_until: float
+
+
+@dataclass(frozen=True)
+class FrameAnalysis:
+    role: CameraRole
+    visible_side: Optional[VisibleSide]
+    landmarks: ViewLandmarks
+    required_points_present: tuple[str, ...]
+    optional_points_present: tuple[str, ...]
+    missing_required_points: tuple[str, ...]
+    missing_optional_points: tuple[str, ...]
+    readiness_reason: str
+    calibration_ready: bool
+    metrics: FrontMetrics | SideMetrics | None
+    message: str
+
+
+class PostureAnalyzer:
+    POSE_MODEL_URL = (
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+        "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+    )
+    FACE_MODEL_URL = (
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
+        "face_landmarker/float16/latest/face_landmarker.task"
+    )
+    _POSE_LANDMARKS = {
+        "left_ear": 7,
+        "right_ear": 8,
+        "left_shoulder": 11,
+        "right_shoulder": 12,
+        "left_hip": 23,
+        "right_hip": 24,
+    }
+    _FACE_LANDMARKS = {
+        "nose_tip": 4,
+        "chin_center": 152,
+        "left_eye_outer": 263,
+        "right_eye_outer": 33,
+    }
+    _FRONT_REQUIRED_POINTS = (
+        "left_eye_outer",
+        "right_eye_outer",
+        "chin_center",
+        "left_shoulder",
+        "right_shoulder",
+    )
+    _FRONT_OPTIONAL_POINTS = (
+        "nose_tip",
+        "left_hip",
+        "right_hip",
+    )
+    _DRAW_LABELS = {
+        "left_eye_outer": "左眼外侧",
+        "right_eye_outer": "右眼外侧",
+        "nose_tip": "鼻尖",
+        "chin_center": "下巴",
+        "left_ear": "左耳",
+        "right_ear": "右耳",
+        "left_shoulder": "左肩",
+        "right_shoulder": "右肩",
+        "left_hip": "左髋",
+        "right_hip": "右髋",
+    }
+
+    def __init__(
+        self,
+        role: CameraRole,
+        visible_side: Optional[VisibleSide] = None,
+        min_detection_confidence: float = 0.6,
+        min_tracking_confidence: float = 0.6,
+        point_smoothing: float = 0.4,
+    ) -> None:
+        if role == "side" and visible_side not in {"left", "right"}:
+            raise ValueError("Side view requires a visible_side of 'left' or 'right'.")
+
+        self.role = role
+        self.visible_side = visible_side
+        self._point_smoothing = point_smoothing
+        self._smoothed_points: dict[str, LandmarkPoint] = {}
+        self._last_timestamp_ms = 0
+
+        self._pose = mp_vision.PoseLandmarker.create_from_options(
+            mp_vision.PoseLandmarkerOptions(
+                base_options=BaseOptions(
+                    model_asset_buffer=self._ensure_model(
+                        "pose_landmarker_lite.task",
+                        self.POSE_MODEL_URL,
+                    ).read_bytes()
+                ),
+                running_mode=mp_vision.RunningMode.VIDEO,
+                num_poses=1,
+                min_pose_detection_confidence=min_detection_confidence,
+                min_pose_presence_confidence=min_detection_confidence,
+                min_tracking_confidence=min_tracking_confidence,
+                output_segmentation_masks=False,
+            )
+        )
+        self._face = mp_vision.FaceLandmarker.create_from_options(
+            mp_vision.FaceLandmarkerOptions(
+                base_options=BaseOptions(
+                    model_asset_buffer=self._ensure_model(
+                        "face_landmarker.task",
+                        self.FACE_MODEL_URL,
+                    ).read_bytes()
+                ),
+                running_mode=mp_vision.RunningMode.VIDEO,
+                num_faces=1,
+                min_face_detection_confidence=min_detection_confidence,
+                min_face_presence_confidence=min_detection_confidence,
+                min_tracking_confidence=min_tracking_confidence,
+                output_face_blendshapes=False,
+                output_facial_transformation_matrixes=False,
+            )
+        )
+
+    def close(self) -> None:
+        self._pose.close()
+        self._face.close()
+
+    def process(self, frame: np.ndarray) -> FrameAnalysis:
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+        timestamp_ms = self._next_timestamp_ms()
+
+        pose_result = self._pose.detect_for_video(mp_image, timestamp_ms)
+        face_result = self._face.detect_for_video(mp_image, timestamp_ms)
+
+        points = self._extract_points(frame.shape, pose_result, face_result)
+        smoothed_points = self._smooth_points(points)
+        required_points = self._required_points()
+        optional_points = self._optional_points()
+        required_points_present = tuple(
+            name for name in required_points if name in smoothed_points
+        )
+        optional_points_present = tuple(
+            name for name in optional_points if name in smoothed_points
+        )
+        missing_required_points = tuple(
+            name for name in required_points if name not in smoothed_points
+        )
+        missing_optional_points = tuple(
+            name for name in optional_points if name not in smoothed_points
+        )
+        calibration_ready = not missing_required_points
+        readiness_reason = self._readiness_reason(
+            missing_required_points,
+            missing_optional_points,
+            calibration_ready,
+        )
+
+        landmarks = ViewLandmarks(
+            role=self.role,
+            points=smoothed_points,
+            missing_points=missing_required_points,
+        )
+        metrics = self._compute_metrics(landmarks) if calibration_ready else None
+        if calibration_ready and metrics is None:
+            readiness_reason = "Geometry unavailable"
+            message = "Metrics unavailable"
+        elif calibration_ready:
+            message = ""
+        else:
+            message = readiness_reason
+
+        return FrameAnalysis(
+            role=self.role,
+            visible_side=self.visible_side,
+            landmarks=landmarks,
+            required_points_present=required_points_present,
+            optional_points_present=optional_points_present,
+            missing_required_points=missing_required_points,
+            missing_optional_points=missing_optional_points,
+            readiness_reason=readiness_reason,
+            calibration_ready=calibration_ready,
+            metrics=metrics,
+            message=message,
+        )
+
+    def draw(self, frame: np.ndarray, analysis: FrameAnalysis) -> np.ndarray:
+        output = frame.copy()
+        points = analysis.landmarks.points
+        line_color = (80, 220, 120)
+        point_color = (40, 180, 255)
+        helper_color = (0, 90, 255)
+
+        for start_name, end_name in self._draw_connections():
+            start_point = points.get(start_name)
+            end_point = points.get(end_name)
+            if start_point is not None and end_point is not None:
+                cv2.line(
+                    output,
+                    self._to_pixel_tuple(start_point),
+                    self._to_pixel_tuple(end_point),
+                    line_color,
+                    2,
+                )
+
+        if self.role == "front":
+            self._draw_front_helpers(output, points, helper_color)
+        else:
+            self._draw_side_helpers(output, points, helper_color)
+
+        for name, point in points.items():
+            cv2.circle(output, self._to_pixel_tuple(point), 5, point_color, -1)
+
+        return output
+
+    def _ensure_model(self, filename: str, model_url: str) -> Path:
+        model_path = get_models_dir() / filename
+
+        if model_path.exists():
+            return model_path
+
+        bundled_model = find_bundled_model(filename)
+        if bundled_model is not None:
+            shutil.copy2(bundled_model, model_path)
+            LOGGER.info("Copied bundled model %s to %s", filename, model_path)
+            return model_path
+
+        try:
+            LOGGER.info("Downloading %s to %s", filename, model_path)
+            urlretrieve(model_url, model_path)
+        except URLError as exc:
+            raise RuntimeError(
+                f"Failed to download {filename}. Please check your network and retry."
+            ) from exc
+
+        return model_path
+
+    def _next_timestamp_ms(self) -> int:
+        timestamp_ms = int(time.perf_counter() * 1000)
+        if timestamp_ms <= self._last_timestamp_ms:
+            timestamp_ms = self._last_timestamp_ms + 1
+        self._last_timestamp_ms = timestamp_ms
+        return timestamp_ms
+
+    def _extract_points(
+        self,
+        frame_shape: tuple[int, int, int],
+        pose_result: object,
+        face_result: object,
+    ) -> dict[str, LandmarkPoint]:
+        frame_height, frame_width = frame_shape[:2]
+        points: dict[str, LandmarkPoint] = {}
+
+        pose_landmarks = getattr(pose_result, "pose_landmarks", None) or []
+        if pose_landmarks:
+            for name, index in self._POSE_LANDMARKS.items():
+                if index >= len(pose_landmarks[0]):
+                    continue
+                landmark = pose_landmarks[0][index]
+                visibility = getattr(landmark, "visibility", 1.0)
+                presence = getattr(landmark, "presence", 1.0)
+                if visibility < 0.3 or presence < 0.3:
+                    continue
+                points[name] = LandmarkPoint(
+                    x=float(np.clip(landmark.x * frame_width, 0, frame_width - 1)),
+                    y=float(np.clip(landmark.y * frame_height, 0, frame_height - 1)),
+                )
+
+        face_landmarks = getattr(face_result, "face_landmarks", None) or []
+        if face_landmarks:
+            for name, index in self._FACE_LANDMARKS.items():
+                if index >= len(face_landmarks[0]):
+                    continue
+                landmark = face_landmarks[0][index]
+                points[name] = LandmarkPoint(
+                    x=float(np.clip(landmark.x * frame_width, 0, frame_width - 1)),
+                    y=float(np.clip(landmark.y * frame_height, 0, frame_height - 1)),
+                )
+
+        return points
+
+    def _required_points(self) -> tuple[str, ...]:
+        if self.role == "front":
+            return self._FRONT_REQUIRED_POINTS
+
+        assert self.visible_side is not None
+        return (
+            f"{self.visible_side}_eye_outer",
+            "chin_center",
+            f"{self.visible_side}_ear",
+            f"{self.visible_side}_shoulder",
+        )
+
+    def _optional_points(self) -> tuple[str, ...]:
+        if self.role == "front":
+            return self._FRONT_OPTIONAL_POINTS
+
+        return (
+            "nose_tip",
+            f"{self.visible_side}_hip",
+        )
+
+    def _smooth_points(self, points: dict[str, LandmarkPoint]) -> dict[str, LandmarkPoint]:
+        smoothed_points: dict[str, LandmarkPoint] = {}
+        missing_names = set(self._smoothed_points) - set(points)
+        for name in missing_names:
+            self._smoothed_points.pop(name, None)
+
+        for name, point in points.items():
+            previous = self._smoothed_points.get(name)
+            if previous is None:
+                smoothed = point
+            else:
+                alpha = self._point_smoothing
+                smoothed = LandmarkPoint(
+                    x=previous.x * (1.0 - alpha) + point.x * alpha,
+                    y=previous.y * (1.0 - alpha) + point.y * alpha,
+                )
+
+            self._smoothed_points[name] = smoothed
+            smoothed_points[name] = smoothed
+
+        return smoothed_points
+
+    def _compute_metrics(
+        self,
+        landmarks: ViewLandmarks,
+    ) -> FrontMetrics | SideMetrics | None:
+        if self.role == "front":
+            return self._compute_front_metrics(landmarks.points)
+        return self._compute_side_metrics(landmarks.points)
+
+    def _compute_front_metrics(self, points: dict[str, LandmarkPoint]) -> FrontMetrics | None:
+        left_eye = points["left_eye_outer"]
+        right_eye = points["right_eye_outer"]
+        left_shoulder = points["left_shoulder"]
+        right_shoulder = points["right_shoulder"]
+        chin = points["chin_center"]
+        eye_mid = self._midpoint(left_eye, right_eye)
+
+        shoulder_mid = self._midpoint(left_shoulder, right_shoulder)
+        shoulder_width = abs(left_shoulder.x - right_shoulder.x)
+
+        trunk_lateral_deg: Optional[float] = None
+        if "left_hip" in points and "right_hip" in points:
+            hip_mid = self._midpoint(points["left_hip"], points["right_hip"])
+            trunk_lateral_deg = self._angle_from_vertical(hip_mid, shoulder_mid)
+
+        return FrontMetrics(
+            head_tilt_deg=self._angle_from_horizontal(left_eye, right_eye),
+            shoulder_slope_deg=self._angle_from_horizontal(left_shoulder, right_shoulder),
+            trunk_lateral_deg=trunk_lateral_deg,
+            head_lateral_shift_ratio=(
+                (chin.x - shoulder_mid.x) / shoulder_width if shoulder_width >= 1.0 else None
+            ),
+            shoulder_raise_ratio=(
+                abs(shoulder_mid.y - eye_mid.y) / shoulder_width if shoulder_width >= 1.0 else None
+            ),
+        )
+
+    def _compute_side_metrics(self, points: dict[str, LandmarkPoint]) -> SideMetrics | None:
+        assert self.visible_side is not None
+        eye = points[f"{self.visible_side}_eye_outer"]
+        ear = points[f"{self.visible_side}_ear"]
+        shoulder = points[f"{self.visible_side}_shoulder"]
+        chin = points["chin_center"]
+        face_height = abs(chin.y - eye.y)
+        neck_height = abs(ear.y - shoulder.y)
+
+        trunk_forward_deg: Optional[float] = None
+        hip_name = f"{self.visible_side}_hip"
+        if hip_name in points:
+            trunk_forward_deg = self._angle_from_vertical(points[hip_name], shoulder)
+
+        return SideMetrics(
+            craniovertebral_angle_deg=abs(self._angle_from_horizontal(shoulder, ear)),
+            head_pitch_deg=self._angle_from_vertical(eye, chin),
+            trunk_forward_deg=trunk_forward_deg,
+            forward_head_ratio=(
+                abs(ear.x - shoulder.x) / neck_height if neck_height >= 1.0 else None
+            ),
+            chin_forward_ratio=(
+                abs(chin.x - shoulder.x) / face_height if face_height >= 1.0 else None
+            ),
+            neck_compaction_ratio=(
+                neck_height / face_height if face_height >= 1.0 else None
+            ),
+        )
+
+    def _draw_front_helpers(
+        self,
+        frame: np.ndarray,
+        points: dict[str, LandmarkPoint],
+        color: tuple[int, int, int],
+    ) -> None:
+        required = {"left_shoulder", "right_shoulder", "chin_center"}
+        if not required.issubset(points):
+            return
+
+        shoulder_mid = self._midpoint(points["left_shoulder"], points["right_shoulder"])
+        chin = points["chin_center"]
+        if "left_hip" in points and "right_hip" in points:
+            hip_mid = self._midpoint(points["left_hip"], points["right_hip"])
+            cv2.line(
+                frame,
+                self._to_pixel_tuple(shoulder_mid),
+                self._to_pixel_tuple(hip_mid),
+                color,
+                2,
+            )
+        cv2.line(
+            frame,
+            self._to_pixel_tuple(chin),
+            self._to_pixel_tuple(shoulder_mid),
+            color,
+            1,
+        )
+
+    def _draw_side_helpers(
+        self,
+        frame: np.ndarray,
+        points: dict[str, LandmarkPoint],
+        color: tuple[int, int, int],
+    ) -> None:
+        assert self.visible_side is not None
+        key_names = {
+            f"{self.visible_side}_ear",
+            f"{self.visible_side}_shoulder",
+            f"{self.visible_side}_eye_outer",
+            "chin_center",
+        }
+        if not key_names.issubset(points):
+            return
+
+        cv2.line(
+            frame,
+            self._to_pixel_tuple(points[f"{self.visible_side}_ear"]),
+            self._to_pixel_tuple(points[f"{self.visible_side}_shoulder"]),
+            color,
+            2,
+        )
+        hip_name = f"{self.visible_side}_hip"
+        if hip_name in points:
+            cv2.line(
+                frame,
+                self._to_pixel_tuple(points[hip_name]),
+                self._to_pixel_tuple(points[f"{self.visible_side}_shoulder"]),
+                color,
+                2,
+            )
+        cv2.line(
+            frame,
+            self._to_pixel_tuple(points[f"{self.visible_side}_eye_outer"]),
+            self._to_pixel_tuple(points["chin_center"]),
+            color,
+            2,
+        )
+
+    def _draw_connections(self) -> tuple[tuple[str, str], ...]:
+        if self.role == "front":
+            return (
+                ("left_eye_outer", "right_eye_outer"),
+                ("left_shoulder", "right_shoulder"),
+                ("left_hip", "right_hip"),
+                ("nose_tip", "chin_center"),
+            )
+
+        assert self.visible_side is not None
+        return (
+            (f"{self.visible_side}_ear", f"{self.visible_side}_shoulder"),
+            (f"{self.visible_side}_hip", f"{self.visible_side}_shoulder"),
+            (f"{self.visible_side}_eye_outer", "chin_center"),
+            ("nose_tip", "chin_center"),
+        )
+
+    def _readiness_reason(
+        self,
+        missing_required_points: tuple[str, ...],
+        missing_optional_points: tuple[str, ...],
+        calibration_ready: bool,
+    ) -> str:
+        if not calibration_ready:
+            labels = ", ".join(
+                self._DRAW_LABELS.get(name, name) for name in missing_required_points[:3]
+            )
+            return f"缺少必需点：{labels}"
+
+        if missing_optional_points:
+            labels = ", ".join(
+                self._DRAW_LABELS.get(name, name) for name in missing_optional_points[:3]
+            )
+            return f"已就绪，可选点缺失：{labels}"
+
+        return "已就绪，可开始标定"
+
+    @staticmethod
+    def _midpoint(first: LandmarkPoint, second: LandmarkPoint) -> LandmarkPoint:
+        return LandmarkPoint(
+            x=(first.x + second.x) / 2.0,
+            y=(first.y + second.y) / 2.0,
+        )
+
+    @staticmethod
+    def _to_pixel_tuple(point: LandmarkPoint) -> tuple[int, int]:
+        return int(point.x), int(point.y)
+
+    @staticmethod
+    def _angle_from_horizontal(first: LandmarkPoint, second: LandmarkPoint) -> float:
+        angle = math.degrees(math.atan2(second.y - first.y, second.x - first.x))
+        if angle > 90.0:
+            angle -= 180.0
+        if angle < -90.0:
+            angle += 180.0
+        return angle
+
+    @staticmethod
+    def _angle_from_vertical(first: LandmarkPoint, second: LandmarkPoint) -> float:
+        dx = second.x - first.x
+        dy = second.y - first.y
+        return math.degrees(math.atan2(dx, abs(dy) if abs(dy) > 1e-6 else 1e-6))
+
+def median_metrics(samples: list[FrontMetrics] | list[SideMetrics]) -> FrontMetrics | SideMetrics:
+    if not samples:
+        raise ValueError("Cannot compute a baseline without any samples.")
+
+    metric_type = type(samples[0])
+    values = {}
+    for field in fields(metric_type):
+        field_values = [
+            value for sample in samples if (value := getattr(sample, field.name)) is not None
+        ]
+        values[field.name] = (
+            float(np.median(field_values)) if field_values else None
+        )
+    return metric_type(**values)
