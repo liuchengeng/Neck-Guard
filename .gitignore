@@ -28,6 +28,7 @@ target/
 coverage/
 *.spec
 *.task
+!utils/config/*.task
 __pycache__/
 *.py[cod]
 

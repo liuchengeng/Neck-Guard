@@ -21,6 +21,7 @@ Main entry points:
 - `vision/posture_monitor.py`: fused Pose + Face analysis.
 - `camera/capture.py`: dual-camera capture and backend fallback.
 - `utils/`: settings, logging, paths, and Windows integration.
+- `utils/config/`: bundled MediaPipe model files used by packaged builds.
 
 ## Features
 
@@ -125,6 +126,7 @@ dist/NeckGuard/
 - Settings file: `%APPDATA%\NeckGuard\settings.json`
 - Log directory: `%LOCALAPPDATA%\NeckGuard\logs`
 - Model cache: `%LOCALAPPDATA%\NeckGuard\models`
+- Bundled model files: `utils/config/*.task`
 
 The posture baseline is kept only in the current process memory. Restarting the app requires recalibration.
 
