@@ -16,6 +16,15 @@ NeckGuard is a local Windows desktop tray application for dual-camera shoulder a
 - Keep source in the current flat package layout unless a refactor is explicitly approved.
 - Do not change posture thresholds, calibration behavior, UI flow, or packaging behavior as part of repository cleanup.
 - Do not delete ignored local artifacts such as `.venv/`, `build/`, `dist/`, `__pycache__/`, or generated `*.spec` files unless explicitly approved.
+- Use `docs/project-charter.md` for purpose, scope, and decision rules.
+- Use `docs/project-structure.md` before adding, moving, or deleting project files.
+- Keep temporary experiments or scratch work in ignored `.tmp/` or `scratch/`, not in the repository root.
+- Run unit tests after pure logic changes:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```
+
 - Run compile validation after Python changes:
 
 ```powershell

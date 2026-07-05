@@ -38,9 +38,12 @@ Main entry points:
 
 ```text
 Neck-Guard/
+|-- .github/
+|-- docs/
 |-- app.py
 |-- requirements.txt
 |-- build_windows.ps1
+|-- .env.example
 |-- camera/
 |   `-- capture.py
 |-- runtime/
@@ -58,6 +61,7 @@ Neck-Guard/
 |   |-- windows_integration.py
 |   |-- windows_ui.py
 |   `-- config/
+|-- tests/
 `-- vision/
     `-- posture_monitor.py
 ```
@@ -129,6 +133,30 @@ dist/NeckGuard/
 - Bundled model files: `utils/config/*.task`
 
 The posture baseline is kept only in the current process memory. Restarting the app requires recalibration.
+
+No environment variables are required now. `.env.example` records the current local configuration policy.
+
+## Validation
+
+Run unit tests for pure logic:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+Compile validation after Python changes:
+
+```powershell
+.\.venv\Scripts\python.exe -m compileall app.py camera runtime utils vision
+```
+
+Packaging validation after model or build changes:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
+```
+
+Full runtime validation needs a Windows desktop session and two cameras.
 
 ## Branching
 

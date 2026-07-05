@@ -7,6 +7,12 @@ Desktop.ini
 *.log
 logs/
 
+# Local scratch
+.tmp/
+scratch/
+artifacts/
+*.tmp
+
 # Env & secrets
 .env
 .env.*
@@ -26,11 +32,18 @@ build/
 out/
 target/
 coverage/
+htmlcov/
+.coverage
 *.spec
 *.task
 !utils/config/*.task
 __pycache__/
 *.py[cod]
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # IDE/editor
 .idea/
