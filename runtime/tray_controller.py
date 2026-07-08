@@ -17,7 +17,10 @@ class TrayController:
         self,
         *,
         on_start_calibration: Callable[[], None],
+        on_start_break: Callable[[], None],
+        on_snooze_break: Callable[[], None],
         on_toggle_pause: Callable[[], None],
+        on_show_preview: Callable[[], None],
         on_toggle_preview: Callable[[], None],
         on_open_settings: Callable[[], None],
         on_toggle_autostart: Callable[[], None],
@@ -29,7 +32,10 @@ class TrayController:
         self._preview_visible = False
         self._autostart_enabled = False
         self._on_start_calibration = on_start_calibration
+        self._on_start_break = on_start_break
+        self._on_snooze_break = on_snooze_break
         self._on_toggle_pause = on_toggle_pause
+        self._on_show_preview = on_show_preview
         self._on_toggle_preview = on_toggle_preview
         self._on_open_settings = on_open_settings
         self._on_toggle_autostart = on_toggle_autostart
@@ -81,13 +87,19 @@ class TrayController:
             autostart_enabled = self._autostart_enabled
 
         paused = snapshot.paused if snapshot is not None else False
+        break_state = snapshot.break_state if snapshot is not None else "idle"
         preview_label = "Hide Preview" if preview_visible else "Show Preview"
         pause_label = "Resume Monitoring" if paused else "Pause Monitoring"
         calibrate_enabled = snapshot is None or not paused
+        break_enabled = snapshot is not None and break_state != "disabled" and not paused
+        snooze_enabled = break_enabled and break_state in {"due", "active", "snoozed"}
 
         return pystray.Menu(
             pystray.MenuItem("Start Calibration", self._handle_start_calibration, enabled=calibrate_enabled),
+            pystray.MenuItem("Start Break Now", self._handle_start_break, enabled=break_enabled),
+            pystray.MenuItem("Snooze Break", self._handle_snooze_break, enabled=snooze_enabled),
             pystray.MenuItem(pause_label, self._handle_toggle_pause),
+            pystray.MenuItem("Open Preview", self._handle_show_preview, default=True),
             pystray.MenuItem(preview_label, self._handle_toggle_preview),
             pystray.MenuItem("Alert Settings", self._handle_open_settings),
             pystray.MenuItem(
@@ -102,8 +114,17 @@ class TrayController:
     def _handle_start_calibration(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
         self._on_start_calibration()
 
+    def _handle_start_break(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_start_break()
+
+    def _handle_snooze_break(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_snooze_break()
+
     def _handle_toggle_pause(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
         self._on_toggle_pause()
+
+    def _handle_show_preview(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        self._on_show_preview()
 
     def _handle_toggle_preview(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
         self._on_toggle_preview()

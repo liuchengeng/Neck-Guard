@@ -8,6 +8,7 @@ The current version is no longer a simple landmark demo. It runs as a tray-based
 - Starts monitoring only after a manual upright-posture calibration.
 - Tracks shoulder and neck posture deviations against your personal baseline.
 - Shows coaching guidance before a full alert is triggered.
+- Reminds you to take fixed-interval neck and shoulder micro breaks.
 - Sends lightweight tray notifications and short sounds when posture stays outside the threshold.
 
 ## Current Scope
@@ -31,7 +32,10 @@ Main entry points:
 - Coaching-style preview window.
 - Actionable posture adjustment guidance.
 - Configurable alert trigger duration.
-- Tray residency, global hotkey, and optional startup launch.
+- Configurable sensitivity and side-camera visible side.
+- Fixed-interval micro-break coach with tray start and snooze actions.
+- Local metrics diagnostics for calibration and posture-alert tuning without saving images.
+- Tray residency, double-click preview opening, global hotkey, and optional startup launch.
 - Windows one-folder build output.
 
 ## Project Structure
@@ -49,6 +53,7 @@ Neck-Guard/
 |-- runtime/
 |   |-- app_controller.py
 |   |-- monitoring_session.py
+|   |-- metrics_logger.py
 |   |-- preview_renderer.py
 |   |-- settings_window.py
 |   |-- tray_controller.py
@@ -121,18 +126,25 @@ dist/NeckGuard/
 ## Usage
 
 - The app starts in the system tray by default.
-- Use the tray menu to start calibration, pause monitoring, show the preview, or open alert settings.
+- Double-click the tray icon to open the preview window.
+- Use the tray menu to start calibration, start or snooze a micro break, pause monitoring, show or hide the preview, enable startup launch, or open settings.
 - The default full-alert trigger duration is `3.0` seconds.
+- Sensitivity supports `low`, `normal`, and `high`; `normal` preserves the baseline threshold behavior.
+- The side camera visible side can be set to `auto`, `left`, or `right`; `auto` is the default. Changing it requires recalibration.
+- Break reminders are enabled by default every `30` minutes, with a `60` second micro-break flow and a `10` minute snooze.
 - The preview window prioritizes coaching guidance over raw debug output.
 
 ## Local Settings And Data
 
 - Settings file: `%APPDATA%\NeckGuard\settings.json`
 - Log directory: `%LOCALAPPDATA%\NeckGuard\logs`
+- Metrics diagnostics file: `%LOCALAPPDATA%\NeckGuard\logs\metrics.jsonl`
 - Model cache: `%LOCALAPPDATA%\NeckGuard\models`
 - Bundled model files: `utils/config/*.task`
 
 The posture baseline is kept only in the current process memory. Restarting the app requires recalibration.
+
+Metrics diagnostics record timestamps, posture metrics, deviations, warning or alert causes, break reminder events, and calibration outcomes. They do not save images or video frames.
 
 No environment variables are required now. `.env.example` records the current local configuration policy.
 

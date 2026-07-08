@@ -200,12 +200,12 @@ class PreviewRenderer:
         x2 = CANVAS_WIDTH - CANVAS_PADDING
         y2 = CANVAS_HEIGHT - CANVAS_PADDING
 
-        fill = {
-            "normal": "#173B2B",
-            "warning": "#6A4A14",
-            "alert": "#6B2121",
-        }.get(snapshot.guidance_level, "#173B2B")
+        fill = self._guidance_fill(snapshot)
         draw.rounded_rectangle((x1, y1, x2, y2), radius=26, fill=fill)
+
+        if snapshot.break_state in {"due", "active"}:
+            self._draw_break_card(draw, snapshot, x1, y1, x2, y2)
+            return
 
         if snapshot.primary_guidance is None:
             title, body, footer = self._idle_guidance(snapshot)
@@ -268,6 +268,52 @@ class PreviewRenderer:
             fill="#D7E4EA",
         )
 
+    def _guidance_fill(self, snapshot: "SessionSnapshot") -> str:
+        if snapshot.break_state in {"due", "active"}:
+            return "#1E4F91"
+        return {
+            "normal": "#173B2B",
+            "warning": "#6A4A14",
+            "alert": "#6B2121",
+        }.get(snapshot.guidance_level, "#173B2B")
+
+    def _draw_break_card(
+        self,
+        draw: ImageDraw.ImageDraw,
+        snapshot: "SessionSnapshot",
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+    ) -> None:
+        if snapshot.break_state == "active":
+            title = "Micro break in progress"
+            remaining = snapshot.break_seconds_remaining
+            footer = (
+                f"Remaining: {remaining:.0f}s"
+                if remaining is not None
+                else "Hold this reset until the timer finishes."
+            )
+        else:
+            title = "Time for a 60-second neck reset"
+            footer = "Use Start Break Now or Snooze Break from the tray menu."
+
+        body = "  ".join(
+            f"{index}. {step}"
+            for index, step in enumerate(snapshot.break_steps, start=1)
+        )
+        draw.text((x1 + 24, y1 + 18), title, font=self._fonts["header"], fill="#FDFDFD")
+        self._draw_wrapped_text(
+            draw,
+            body,
+            (x1 + 24, y1 + 58),
+            max_width=x2 - x1 - 48,
+            font=self._fonts["body"],
+            fill="#F5F7FA",
+            line_spacing=8,
+        )
+        draw.text((x1 + 24, y2 - 34), footer, font=self._fonts["small"], fill="#D7E4EA")
+
     def _frame_image(self, stream: PreviewStreamState) -> Image.Image:
         width = FRAME_WIDTH - 32
         if stream.frame is None:
@@ -321,10 +367,15 @@ class PreviewRenderer:
                 "Posture reminders are currently disabled. Resume monitoring from the tray menu.",
                 "The current baseline will be reused when monitoring resumes.",
             )
+        if snapshot.next_break_due_seconds is not None:
+            minutes = max(1, round(snapshot.next_break_due_seconds / 60.0))
+            footer = f"Next micro break in about {minutes} min."
+        else:
+            footer = "If your posture starts drifting, this card will show silent coaching first."
         return (
             "Posture is stable",
             "Keep your shoulders relaxed, chin lightly tucked, and body centered.",
-            "If your posture starts drifting, this card will show silent coaching first.",
+            footer,
         )
 
     @staticmethod

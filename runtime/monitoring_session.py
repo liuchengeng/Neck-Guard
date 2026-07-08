@@ -4,16 +4,18 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Literal, Optional
 
 import numpy as np
 
 from camera.capture import CameraCapture
 from runtime.guidance import GuidanceHint, build_guidance_hint
+from runtime.metrics_logger import MetricsLogger
 from runtime.preview_renderer import PreviewRenderer, PreviewStreamState, WINDOW_NAME
 from utils.settings_store import AppSettings
 from vision.posture_monitor import (
     CameraRole,
+    ConfiguredVisibleSide,
     FrameAnalysis,
     FrontMetrics,
     PostureAnalyzer,
@@ -28,6 +30,19 @@ LOGGER = logging.getLogger(__name__)
 TRACKING_LOST_TIMEOUT_SECONDS = 1.0
 CONTROL_LOOP_SECONDS = 0.05
 WARNING_THRESHOLD_RATIO = 0.6
+METRICS_LOG_INTERVAL_SECONDS = 1.0
+BREAK_STEPS = (
+    "Relax your shoulders and let them drop.",
+    "Lightly tuck your chin without looking down.",
+    "Look into the distance and blink slowly.",
+)
+BREAK_SUPPRESSED_MODES = {"arming", "calibrating"}
+BreakState = Literal["disabled", "idle", "due", "active", "snoozed"]
+SENSITIVITY_THRESHOLD_SCALE = {
+    "low": 1.25,
+    "normal": 1.0,
+    "high": 0.75,
+}
 
 FRONT_THRESHOLDS = {
     "head_tilt_deg": {"threshold": 5.0, "mode": "abs"},
@@ -62,6 +77,28 @@ METRIC_LABELS = {
     "side.chin_forward_ratio": "Chin poking forward",
     "side.neck_compaction_ratio": "Raised or tense shoulders",
 }
+
+
+def effective_threshold(metric_key: str, sensitivity: str) -> float:
+    scale = SENSITIVITY_THRESHOLD_SCALE.get(sensitivity, SENSITIVITY_THRESHOLD_SCALE["normal"])
+    return float(THRESHOLD_RULES[metric_key]["threshold"]) * scale
+
+
+def classify_deviation_levels(
+    deviations: dict[str, float],
+    sensitivity: str,
+) -> tuple[dict[str, float], dict[str, float]]:
+    abnormalities = {
+        key: deviation
+        for key, deviation in deviations.items()
+        if deviation > effective_threshold(key, sensitivity)
+    }
+    warnings = {
+        key: deviation
+        for key, deviation in deviations.items()
+        if deviation > effective_threshold(key, sensitivity) * WARNING_THRESHOLD_RATIO
+    }
+    return abnormalities, warnings
 
 
 @dataclass(frozen=True)
@@ -100,6 +137,10 @@ class SessionSnapshot:
     primary_guidance: GuidanceHint | None
     secondary_guidance: GuidanceHint | None
     guidance_level: str
+    break_state: BreakState
+    break_seconds_remaining: float | None
+    next_break_due_seconds: float | None
+    break_steps: tuple[str, ...]
 
 
 @dataclass
@@ -122,7 +163,7 @@ class ArmingSession:
 class StreamRuntime:
     name: str
     role: CameraRole
-    visible_side: Optional[VisibleSide]
+    visible_side: Optional[ConfiguredVisibleSide]
     capture: "CaptureWorker"
     analysis: "AnalysisWorker"
 
@@ -230,7 +271,7 @@ class AnalysisWorker:
         *,
         name: str,
         role: CameraRole,
-        visible_side: Optional[VisibleSide],
+        visible_side: Optional[ConfiguredVisibleSide],
         capture_worker: CaptureWorker,
         interval_seconds: float,
     ) -> None:
@@ -305,9 +346,10 @@ class AnalysisWorker:
 
 
 class MonitoringSession:
-    def __init__(self, settings: AppSettings) -> None:
+    def __init__(self, settings: AppSettings, metrics_logger: MetricsLogger | None = None) -> None:
         self.settings = settings
         self._lock = threading.Lock()
+        self._streams_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._control_thread = threading.Thread(
             target=self._run_control_loop,
@@ -334,29 +376,22 @@ class MonitoringSession:
         self._guidance_level = "normal"
         self._all_streams_online_last = False
         self._started = False
+        self._last_metrics_log_at = 0.0
+        self._metrics_logger = metrics_logger or MetricsLogger()
+        self._break_state: BreakState = "disabled"
+        self._break_elapsed_seconds = 0.0
+        self._break_last_tick_at: float | None = None
+        self._break_started_at: float | None = None
+        self._break_snooze_until: float | None = None
+        self._reset_break_runtime()
 
-        self.streams = [
-            self._create_stream(
-                name="Front",
-                role="front",
-                visible_side=None,
-                camera_index=settings.front_camera_index,
-                preferred_backend=settings.front_camera_backend,
-            ),
-            self._create_stream(
-                name="Side",
-                role="side",
-                visible_side="left",
-                camera_index=settings.side_camera_index,
-                preferred_backend=settings.side_camera_backend,
-            ),
-        ]
+        self.streams = self._build_streams(settings)
 
     def start(self) -> None:
         if self._started:
             return
         self._started = True
-        for stream in self.streams:
+        for stream in self._current_streams():
             stream.capture.start()
             stream.analysis.start()
         self._control_thread.start()
@@ -365,7 +400,7 @@ class MonitoringSession:
         self._stop_event.set()
         if self._started:
             self._control_thread.join(timeout=2.0)
-        for stream in self.streams:
+        for stream in self._current_streams():
             stream.analysis.stop()
             stream.capture.stop()
 
@@ -389,6 +424,8 @@ class MonitoringSession:
             self._paused = paused
             self._clear_alert_runtime()
             if paused:
+                self._break_last_tick_at = None
+            if paused:
                 self._mode = "paused"
                 self._status_message = "Monitoring is paused."
                 self._set_guidance(None, None, "normal")
@@ -397,17 +434,71 @@ class MonitoringSession:
                 self._status_message = "Monitoring resumed."
 
     def update_settings(self, settings: AppSettings) -> None:
+        side_changed = settings.side_visible_side != self.settings.side_visible_side
+        break_settings_changed = (
+            settings.break_reminders_enabled != self.settings.break_reminders_enabled
+            or settings.break_interval_minutes != self.settings.break_interval_minutes
+            or settings.break_duration_seconds != self.settings.break_duration_seconds
+            or settings.break_snooze_minutes != self.settings.break_snooze_minutes
+        )
+        if side_changed:
+            old_streams = list(self._current_streams())
+            for stream in old_streams:
+                stream.analysis.stop()
+                stream.capture.stop()
+            new_streams = self._build_streams(settings)
+            self._replace_streams(new_streams)
+            if self._started and not self._stop_event.is_set():
+                for stream in new_streams:
+                    stream.capture.start()
+                    stream.analysis.start()
+
         with self._lock:
             self.settings = settings
-            self._clear_alert_runtime()
-            if self._paused:
+            if break_settings_changed:
+                self._reset_break_runtime()
+            if side_changed:
+                self._clear_runtime_state()
+                self._mode = "awaiting_calibration"
+                self._status_message = "Side view setting changed. Please recalibrate before monitoring."
+                self._queue_notification("NeckGuard", self._status_message, "info", False)
+                self._log_diagnostic(
+                    "settings_changed",
+                    {
+                        "requires_recalibration": True,
+                        "side_visible_side": settings.side_visible_side,
+                        "sensitivity": settings.sensitivity,
+                    },
+                )
+            elif break_settings_changed:
+                self._clear_alert_runtime()
+                self._log_diagnostic(
+                    "settings_changed",
+                    {
+                        "requires_recalibration": False,
+                        "break_reminders_enabled": settings.break_reminders_enabled,
+                        "break_interval_minutes": settings.break_interval_minutes,
+                        "break_duration_seconds": settings.break_duration_seconds,
+                        "break_snooze_minutes": settings.break_snooze_minutes,
+                    },
+                )
+            else:
+                self._clear_alert_runtime()
+            if self._paused and side_changed:
+                self._mode = "paused"
+                self._status_message = (
+                    "Side view setting changed. Monitoring is paused; recalibrate after resuming."
+                )
+            elif self._paused:
                 self._mode = "paused"
                 self._status_message = "Alert settings updated. Monitoring is still paused."
+            elif side_changed:
+                pass
             elif self._baseline is not None:
                 self._mode = "monitoring"
-                self._status_message = f"Alert trigger duration updated to {settings.alert_trigger_seconds:.1f} seconds."
+                self._status_message = self._settings_updated_message(settings)
             else:
-                self._status_message = f"Alert trigger duration updated to {settings.alert_trigger_seconds:.1f} seconds."
+                self._status_message = self._settings_updated_message(settings)
             self._set_guidance(None, None, "normal")
 
     def is_paused(self) -> bool:
@@ -415,10 +506,11 @@ class MonitoringSession:
             return self._paused
 
     def get_snapshot(self) -> SessionSnapshot:
-        front_capture = self.streams[0].capture.snapshot()
-        side_capture = self.streams[1].capture.snapshot()
-        front_analysis = self.streams[0].analysis.snapshot()
-        side_analysis = self.streams[1].analysis.snapshot()
+        streams = self._current_streams()
+        front_capture = streams[0].capture.snapshot()
+        side_capture = streams[1].capture.snapshot()
+        front_analysis = streams[0].analysis.snapshot()
+        side_analysis = streams[1].analysis.snapshot()
 
         with self._lock:
             mode = self._mode
@@ -429,6 +521,10 @@ class MonitoringSession:
             primary_guidance = self._primary_guidance
             secondary_guidance = self._secondary_guidance
             guidance_level = self._guidance_level
+            now = time.monotonic()
+            break_state = self._break_state
+            break_seconds_remaining = self._break_seconds_remaining(now)
+            next_break_due_seconds = self._next_break_due_seconds(now)
 
         tray_state = self._tray_state(
             mode=mode,
@@ -452,6 +548,10 @@ class MonitoringSession:
             primary_guidance=primary_guidance,
             secondary_guidance=secondary_guidance,
             guidance_level=guidance_level,
+            break_state=break_state,
+            break_seconds_remaining=break_seconds_remaining,
+            next_break_due_seconds=next_break_due_seconds,
+            break_steps=BREAK_STEPS,
         )
 
     def drain_notifications(self) -> list[NotificationEvent]:
@@ -460,11 +560,35 @@ class MonitoringSession:
             self._notifications.clear()
             return events
 
+    def start_break_now(self, now: float | None = None) -> None:
+        with self._lock:
+            current_time = time.monotonic() if now is None else now
+            if not self.settings.break_reminders_enabled:
+                self._queue_notification("NeckGuard Break", "Break reminders are disabled.", "info", False)
+                return
+            if self._paused:
+                self._queue_notification(
+                    "NeckGuard Break",
+                    "Resume monitoring before starting a break.",
+                    "info",
+                    False,
+                )
+                return
+            self._start_break(current_time, source="manual")
+
+    def snooze_break(self, now: float | None = None) -> None:
+        with self._lock:
+            current_time = time.monotonic() if now is None else now
+            if not self.settings.break_reminders_enabled:
+                self._queue_notification("NeckGuard Break", "Break reminders are disabled.", "info", False)
+                return
+            self._snooze_break(current_time)
+
     def render_preview_frame(self) -> np.ndarray:
         snapshot = self.get_snapshot()
         stream_states: list[PreviewStreamState] = []
 
-        for stream in self.streams:
+        for stream in self._current_streams():
             capture_snapshot = stream.capture.snapshot()
             analysis = stream.analysis.snapshot()
             frame = None
@@ -484,12 +608,30 @@ class MonitoringSession:
 
         return self._preview_renderer.render(snapshot=snapshot, streams=stream_states)
 
+    def _build_streams(self, settings: AppSettings) -> list[StreamRuntime]:
+        return [
+            self._create_stream(
+                name="Front",
+                role="front",
+                visible_side=None,
+                camera_index=settings.front_camera_index,
+                preferred_backend=settings.front_camera_backend,
+            ),
+            self._create_stream(
+                name="Side",
+                role="side",
+                visible_side=settings.side_visible_side,
+                camera_index=settings.side_camera_index,
+                preferred_backend=settings.side_camera_backend,
+            ),
+        ]
+
     def _create_stream(
         self,
         *,
         name: str,
         role: CameraRole,
-        visible_side: Optional[VisibleSide],
+        visible_side: Optional[ConfiguredVisibleSide],
         camera_index: int,
         preferred_backend: str,
     ) -> StreamRuntime:
@@ -516,14 +658,28 @@ class MonitoringSession:
             analysis=analysis,
         )
 
+    def _current_streams(self) -> tuple[StreamRuntime, StreamRuntime]:
+        with self._streams_lock:
+            streams = tuple(self.streams)
+        if len(streams) != 2:
+            raise RuntimeError("MonitoringSession requires exactly two streams.")
+        return streams
+
+    def _replace_streams(self, streams: list[StreamRuntime]) -> list[StreamRuntime]:
+        with self._streams_lock:
+            old_streams = self.streams
+            self.streams = streams
+            return old_streams
+
     def _run_control_loop(self) -> None:
         while not self._stop_event.is_set():
             now = time.monotonic()
-            front_capture = self.streams[0].capture.snapshot()
-            side_capture = self.streams[1].capture.snapshot()
+            streams = self._current_streams()
+            front_capture = streams[0].capture.snapshot()
+            side_capture = streams[1].capture.snapshot()
             analyses = {
-                "front": self.streams[0].analysis.snapshot(),
-                "side": self.streams[1].analysis.snapshot(),
+                "front": streams[0].analysis.snapshot(),
+                "side": streams[1].analysis.snapshot(),
             }
             all_streams_online = front_capture.online and side_capture.online
 
@@ -547,8 +703,153 @@ class MonitoringSession:
                     self._set_guidance(None, None, "normal")
                 else:
                     self._update_monitoring(now, analyses)
+                self._update_break_timer(now)
 
             time.sleep(CONTROL_LOOP_SECONDS)
+
+    def _reset_break_runtime(self) -> None:
+        self._break_state = "idle" if self.settings.break_reminders_enabled else "disabled"
+        self._break_elapsed_seconds = 0.0
+        self._break_last_tick_at = None
+        self._break_started_at = None
+        self._break_snooze_until = None
+
+    def _update_break_timer(self, now: float) -> None:
+        if not self.settings.break_reminders_enabled:
+            if self._break_state != "disabled":
+                self._reset_break_runtime()
+            return
+
+        if self._break_state == "disabled":
+            self._reset_break_runtime()
+
+        if self._paused:
+            self._break_last_tick_at = None
+            return
+
+        if self._break_state == "active":
+            if self._break_started_at is None:
+                self._break_started_at = now
+            if now - self._break_started_at >= self.settings.break_duration_seconds:
+                self._complete_break(now)
+            return
+
+        if self._break_state == "snoozed":
+            if self._break_snooze_until is not None and now >= self._break_snooze_until:
+                if self._break_reminder_allowed():
+                    self._show_break_reminder(now, source="snooze_elapsed")
+            return
+
+        if self._break_state == "due":
+            return
+
+        if self._break_last_tick_at is None:
+            self._break_last_tick_at = now
+            return
+
+        self._break_elapsed_seconds += max(0.0, now - self._break_last_tick_at)
+        self._break_last_tick_at = now
+        if self._break_elapsed_seconds >= self._break_interval_seconds() and self._break_reminder_allowed():
+            self._show_break_reminder(now, source="timer")
+
+    def _break_reminder_allowed(self) -> bool:
+        return not self._paused and self._mode not in BREAK_SUPPRESSED_MODES
+
+    def _show_break_reminder(self, now: float, *, source: str) -> None:
+        self._break_state = "due"
+        self._break_last_tick_at = now
+        self._break_started_at = None
+        self._break_snooze_until = None
+        self._queue_notification("NeckGuard Break", self._break_message(), "info", False)
+        self._log_diagnostic(
+            "break_reminder_shown",
+            {
+                "source": source,
+                "interval_minutes": self.settings.break_interval_minutes,
+                "duration_seconds": self.settings.break_duration_seconds,
+            },
+        )
+
+    def _start_break(self, now: float, *, source: str) -> None:
+        self._break_state = "active"
+        self._break_started_at = now
+        self._break_last_tick_at = now
+        self._break_elapsed_seconds = 0.0
+        self._break_snooze_until = None
+        self._queue_notification("NeckGuard Break", self._break_message(), "info", False)
+        self._log_diagnostic(
+            "break_started",
+            {
+                "source": source,
+                "duration_seconds": self.settings.break_duration_seconds,
+            },
+        )
+
+    def _snooze_break(self, now: float) -> None:
+        self._break_state = "snoozed"
+        self._break_started_at = None
+        self._break_elapsed_seconds = 0.0
+        self._break_last_tick_at = now
+        self._break_snooze_until = now + self.settings.break_snooze_minutes * 60.0
+        self._queue_notification(
+            "NeckGuard Break",
+            f"Break snoozed for {self.settings.break_snooze_minutes} minutes.",
+            "info",
+            False,
+        )
+        self._log_diagnostic(
+            "break_snoozed",
+            {
+                "snooze_minutes": self.settings.break_snooze_minutes,
+            },
+        )
+
+    def _complete_break(self, now: float) -> None:
+        self._log_diagnostic(
+            "break_completed",
+            {
+                "duration_seconds": self.settings.break_duration_seconds,
+            },
+        )
+        self._queue_notification(
+            "NeckGuard Break",
+            "Break complete. Return to a relaxed upright posture.",
+            "info",
+            False,
+        )
+        self._reset_break_runtime()
+        self._break_last_tick_at = now
+
+    def _break_interval_seconds(self) -> float:
+        return self.settings.break_interval_minutes * 60.0
+
+    def _break_seconds_remaining(self, now: float) -> float | None:
+        if self._break_state != "active" or self._break_started_at is None:
+            return None
+        return max(0.0, self.settings.break_duration_seconds - (now - self._break_started_at))
+
+    def _next_break_due_seconds(self, now: float) -> float | None:
+        if not self.settings.break_reminders_enabled or self._break_state == "disabled":
+            return None
+        if self._break_state == "due":
+            return 0.0
+        if self._break_state == "active":
+            return None
+        if self._break_state == "snoozed":
+            if self._break_snooze_until is None:
+                return 0.0
+            return max(0.0, self._break_snooze_until - now)
+        pending_elapsed = self._break_elapsed_seconds
+        if self._break_last_tick_at is not None and not self._paused:
+            pending_elapsed += max(0.0, now - self._break_last_tick_at)
+        return max(0.0, self._break_interval_seconds() - pending_elapsed)
+
+    @staticmethod
+    def _break_message() -> str:
+        return (
+            "Time for a 60-second neck and shoulder reset: relax your shoulders, "
+            "lightly tuck your chin, then look into the distance and blink."
+        )
 
     def _update_connectivity(self, all_streams_online: bool) -> None:
         if self._all_streams_online_last and not all_streams_online:
@@ -630,12 +931,20 @@ class MonitoringSession:
                 self._mode = "awaiting_calibration"
                 self._arming = None
                 self._calibration = None
-                self._status_message = "Calibration failed: tracking was lost during calibration."
+                reason = self._calibration_failure_reason(analyses)
+                self._status_message = f"Calibration failed: {reason}"
                 self._queue_notification(
                     "NeckGuard",
-                    "Calibration failed: landmark tracking was unstable. Start again.",
+                    f"Calibration failed: {reason}. Start again.",
                     "warning",
                     False,
+                )
+                self._log_diagnostic(
+                    "calibration_failed",
+                    {
+                        "reason": reason,
+                        "analyses": self._analyses_payload(analyses),
+                    },
                 )
                 return
 
@@ -676,16 +985,43 @@ class MonitoringSession:
                 "info",
                 False,
             )
+            self._log_diagnostic(
+                "calibration_succeeded",
+                {
+                    "total_samples": self._calibration.total_samples,
+                    "valid_samples": self._calibration.valid_samples,
+                    "front_samples": len(self._calibration.front_samples),
+                    "side_samples": len(self._calibration.side_samples),
+                    "valid_ratio": valid_ratio,
+                    "baseline": {
+                        "front": self._baseline.front,
+                        "side": self._baseline.side,
+                    },
+                },
+            )
             LOGGER.info("Calibration completed successfully")
         else:
+            reason = self._not_enough_samples_reason(valid_ratio)
             self._baseline = None
             self._mode = "awaiting_calibration"
-            self._status_message = "Calibration failed: not enough valid samples."
+            self._status_message = f"Calibration failed: {reason}"
             self._queue_notification(
                 "NeckGuard",
-                "Calibration failed: not enough valid samples. Start again.",
+                f"Calibration failed: {reason}. Start again.",
                 "warning",
                 False,
+            )
+            self._log_diagnostic(
+                "calibration_failed",
+                {
+                    "reason": reason,
+                    "total_samples": self._calibration.total_samples,
+                    "valid_samples": self._calibration.valid_samples,
+                    "front_samples": len(self._calibration.front_samples),
+                    "side_samples": len(self._calibration.side_samples),
+                    "valid_ratio": valid_ratio,
+                    "analyses": self._analyses_payload(analyses),
+                },
             )
             LOGGER.warning("Calibration failed: not enough valid samples")
 
@@ -727,16 +1063,7 @@ class MonitoringSession:
             return
 
         deviations = self._evaluate_deviations(analyses, self._baseline)
-        abnormalities = {
-            key: deviation
-            for key, deviation in deviations.items()
-            if deviation > THRESHOLD_RULES[key]["threshold"]
-        }
-        warnings = {
-            key: deviation
-            for key, deviation in deviations.items()
-            if deviation > THRESHOLD_RULES[key]["threshold"] * WARNING_THRESHOLD_RATIO
-        }
+        abnormalities, warnings = classify_deviation_levels(deviations, self.settings.sensitivity)
 
         primary_guidance, secondary_guidance, guidance_level = self._select_guidance(
             abnormalities=abnormalities,
@@ -744,6 +1071,7 @@ class MonitoringSession:
         )
         self._set_guidance(primary_guidance, secondary_guidance, guidance_level)
         self._update_metric_states(now, abnormalities)
+        self._log_metrics_if_due(now, analyses, deviations, warnings, abnormalities, guidance_level)
 
         if primary_guidance is not None:
             if guidance_level == "alert":
@@ -773,11 +1101,20 @@ class MonitoringSession:
                     self._mode = "alerting"
                     self._current_alert_message = self._alert_message(metric_key)
                     self._current_alert_until = now + self.settings.alert_cooldown_seconds
+                    message = self._current_alert_message
                     self._queue_notification(
                         "NeckGuard Posture Alert",
-                        self._current_alert_message,
+                        message,
                         "alert",
                         True,
+                    )
+                    self._log_diagnostic(
+                        "posture_alert",
+                        {
+                            "metric_key": metric_key,
+                            "message": message,
+                            "sensitivity": self.settings.sensitivity,
+                        },
                     )
             else:
                 self._metric_active_since.pop(metric_key, None)
@@ -832,6 +1169,31 @@ class MonitoringSession:
                 deviations[key] = deviation
 
         return deviations
+
+    def _log_metrics_if_due(
+        self,
+        now: float,
+        analyses: dict[CameraRole, FrameAnalysis | None],
+        deviations: dict[str, float],
+        warnings: dict[str, float],
+        abnormalities: dict[str, float],
+        guidance_level: str,
+    ) -> None:
+        if now - self._last_metrics_log_at < METRICS_LOG_INTERVAL_SECONDS:
+            return
+        self._last_metrics_log_at = now
+        self._log_diagnostic(
+            "posture_metrics",
+            {
+                "mode": self._mode,
+                "sensitivity": self.settings.sensitivity,
+                "analyses": self._analyses_payload(analyses),
+                "deviations": deviations,
+                "warnings": warnings,
+                "alerts": abnormalities,
+                "guidance_level": guidance_level,
+            },
+        )
 
     def _select_guidance(
         self,
@@ -901,6 +1263,68 @@ class MonitoringSession:
             return " / ".join(dict.fromkeys(reasons))
         return "Both views are ready. Start calibration."
 
+    def _calibration_failure_reason(
+        self,
+        analyses: dict[CameraRole, FrameAnalysis | None],
+    ) -> str:
+        reasons = []
+        for role in ("front", "side"):
+            analysis = analyses.get(role)
+            label = "front view" if role == "front" else "side view"
+            if analysis is None:
+                reasons.append(f"{label} has no analysis")
+            elif analysis.missing_required_points:
+                missing = ", ".join(analysis.missing_required_points[:3])
+                reasons.append(f"{label} missing {missing}")
+        return "; ".join(reasons) if reasons else "landmark tracking was unstable"
+
+    def _not_enough_samples_reason(self, valid_ratio: float) -> str:
+        assert self._calibration is not None
+        reasons = []
+        if self._calibration.valid_samples < self.settings.calibration_min_valid_samples:
+            reasons.append(
+                f"only {self._calibration.valid_samples} valid samples collected"
+            )
+        if len(self._calibration.front_samples) < self.settings.calibration_min_valid_samples:
+            reasons.append(f"front view only had {len(self._calibration.front_samples)} valid samples")
+        if len(self._calibration.side_samples) < self.settings.calibration_min_valid_samples:
+            reasons.append(f"side view only had {len(self._calibration.side_samples)} valid samples")
+        if valid_ratio < self.settings.calibration_min_valid_ratio:
+            reasons.append(f"valid sample ratio was {valid_ratio:.0%}")
+        return "; ".join(reasons) if reasons else "not enough valid samples"
+
+    def _analyses_payload(
+        self,
+        analyses: dict[CameraRole, FrameAnalysis | None],
+    ) -> dict[str, dict[str, object] | None]:
+        return {
+            role: self._analysis_payload(analysis)
+            for role, analysis in analyses.items()
+        }
+
+    @staticmethod
+    def _analysis_payload(analysis: FrameAnalysis | None) -> dict[str, object] | None:
+        if analysis is None:
+            return None
+        return {
+            "calibration_ready": analysis.calibration_ready,
+            "readiness_reason": analysis.readiness_reason,
+            "missing_required_points": analysis.missing_required_points,
+            "missing_optional_points": analysis.missing_optional_points,
+            "metrics": analysis.metrics.as_dict() if analysis.metrics is not None else {},
+        }
+
+    def _settings_updated_message(self, settings: AppSettings) -> str:
+        break_text = (
+            f"break every {settings.break_interval_minutes}m"
+            if settings.break_reminders_enabled
+            else "break reminders off"
+        )
+        return (
+            f"Settings updated. Alert trigger {settings.alert_trigger_seconds:.1f}s, "
+            f"sensitivity {settings.sensitivity}, {break_text}."
+        )
+
     def _alert_message(self, metric_key: str) -> str:
         hint = build_guidance_hint(metric_key, "alert")
         if hint is not None:
@@ -923,6 +1347,12 @@ class MonitoringSession:
                 created_at=time.monotonic(),
             )
         )
+
+    def _log_diagnostic(self, event_type: str, payload: dict[str, object]) -> None:
+        try:
+            self._metrics_logger.write(event_type, payload)
+        except OSError:
+            LOGGER.exception("Failed to write metrics diagnostic event")
 
     def _clear_alert_runtime(self) -> None:
         self._tracking_lost_since = None

@@ -51,12 +51,15 @@ class AppController:
         self._preview_thread = threading.Thread(target=self._preview_loop, name="Preview", daemon=True)
         self._hotkeys = keyboard.GlobalHotKeys({self.settings.hotkey: self._handle_hotkey_calibrate})
         self._settings_window = SettingsWindow(
-            on_save_alert_trigger=self._handle_save_alert_trigger,
+            on_save_settings=self._handle_save_settings,
             default_alert_trigger_seconds=3.0,
         )
         self._tray = TrayController(
             on_start_calibration=self._handle_tray_calibrate,
+            on_start_break=self._handle_start_break,
+            on_snooze_break=self._handle_snooze_break,
             on_toggle_pause=self._handle_toggle_pause,
+            on_show_preview=self._handle_show_preview,
             on_toggle_preview=self._handle_toggle_preview,
             on_open_settings=self._handle_open_settings,
             on_toggle_autostart=self._handle_toggle_autostart,
@@ -157,6 +160,14 @@ class AppController:
         LOGGER.info("Calibration requested by tray")
         self.session.request_calibration()
 
+    def _handle_start_break(self) -> None:
+        LOGGER.info("Break requested by tray")
+        self.session.start_break_now()
+
+    def _handle_snooze_break(self) -> None:
+        LOGGER.info("Break snoozed by tray")
+        self.session.snooze_break()
+
     def _handle_toggle_pause(self) -> None:
         paused = self.session.is_paused()
         self.session.set_paused(not paused)
@@ -165,8 +176,12 @@ class AppController:
     def _handle_toggle_preview(self) -> None:
         self._set_preview_visible(not self._get_preview_visible())
 
+    def _handle_show_preview(self) -> None:
+        if not self._get_preview_visible():
+            self._set_preview_visible(True)
+
     def _handle_open_settings(self) -> None:
-        self._settings_window.open(self.settings.alert_trigger_seconds)
+        self._settings_window.open(self.settings)
 
     def _handle_toggle_autostart(self) -> None:
         new_value = not self.settings.auto_start
@@ -175,11 +190,34 @@ class AppController:
         self.settings_store.save(self.settings)
         LOGGER.info("Autostart toggled: %s", new_value)
 
-    def _handle_save_alert_trigger(self, value: float) -> None:
-        self.settings = replace(self.settings, alert_trigger_seconds=value)
+    def _handle_save_settings(self, settings: AppSettings) -> None:
+        autostart_changed = settings.auto_start != self.settings.auto_start
+        side_changed = settings.side_visible_side != self.settings.side_visible_side
+        sensitivity_changed = settings.sensitivity != self.settings.sensitivity
+        alert_changed = settings.alert_trigger_seconds != self.settings.alert_trigger_seconds
+        break_changed = (
+            settings.break_reminders_enabled != self.settings.break_reminders_enabled
+            or settings.break_interval_minutes != self.settings.break_interval_minutes
+            or settings.break_duration_seconds != self.settings.break_duration_seconds
+            or settings.break_snooze_minutes != self.settings.break_snooze_minutes
+        )
+        if autostart_changed:
+            set_startup_enabled(settings.auto_start)
+
+        self.settings = settings
         self.settings_store.save(self.settings)
         self.session.update_settings(self.settings)
-        LOGGER.info("Alert trigger updated to %.1f seconds", value)
+        LOGGER.info(
+            (
+                "Settings updated: autostart_changed=%s alert_changed=%s "
+                "sensitivity_changed=%s side_changed=%s break_changed=%s"
+            ),
+            autostart_changed,
+            alert_changed,
+            sensitivity_changed,
+            side_changed,
+            break_changed,
+        )
 
     def _handle_open_logs(self) -> None:
         open_in_explorer(get_logs_dir())

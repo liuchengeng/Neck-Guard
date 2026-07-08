@@ -20,6 +20,7 @@ from utils.app_paths import find_bundled_model, get_models_dir
 
 CameraRole = Literal["front", "side"]
 VisibleSide = Literal["left", "right"]
+ConfiguredVisibleSide = Literal["auto", "left", "right"]
 
 LOGGER = logging.getLogger(__name__)
 
@@ -161,16 +162,16 @@ class PostureAnalyzer:
     def __init__(
         self,
         role: CameraRole,
-        visible_side: Optional[VisibleSide] = None,
+        visible_side: Optional[ConfiguredVisibleSide] = None,
         min_detection_confidence: float = 0.6,
         min_tracking_confidence: float = 0.6,
         point_smoothing: float = 0.4,
     ) -> None:
-        if role == "side" and visible_side not in {"left", "right"}:
-            raise ValueError("Side view requires a visible_side of 'left' or 'right'.")
+        if role == "side" and visible_side not in {"auto", "left", "right"}:
+            raise ValueError("Side view requires a visible_side of 'auto', 'left', or 'right'.")
 
         self.role = role
-        self.visible_side = visible_side
+        self.visible_side: ConfiguredVisibleSide | None = visible_side if visible_side else "auto"
         self._point_smoothing = point_smoothing
         self._smoothed_points: dict[str, LandmarkPoint] = {}
         self._last_timestamp_ms = 0
@@ -223,8 +224,9 @@ class PostureAnalyzer:
 
         points = self._extract_points(frame.shape, pose_result, face_result)
         smoothed_points = self._smooth_points(points)
-        required_points = self._required_points()
-        optional_points = self._optional_points()
+        active_side = self._active_visible_side(smoothed_points)
+        required_points = self._required_points(active_side)
+        optional_points = self._optional_points(active_side)
         required_points_present = tuple(
             name for name in required_points if name in smoothed_points
         )
@@ -249,7 +251,7 @@ class PostureAnalyzer:
             points=smoothed_points,
             missing_points=missing_required_points,
         )
-        metrics = self._compute_metrics(landmarks) if calibration_ready else None
+        metrics = self._compute_metrics(landmarks, active_side) if calibration_ready else None
         if calibration_ready and metrics is None:
             readiness_reason = "Geometry unavailable"
             message = "Metrics unavailable"
@@ -260,7 +262,7 @@ class PostureAnalyzer:
 
         return FrameAnalysis(
             role=self.role,
-            visible_side=self.visible_side,
+            visible_side=active_side,
             landmarks=landmarks,
             required_points_present=required_points_present,
             optional_points_present=optional_points_present,
@@ -279,24 +281,31 @@ class PostureAnalyzer:
         point_color = (40, 180, 255)
         helper_color = (0, 90, 255)
 
-        for start_name, end_name in self._draw_connections():
-            start_point = points.get(start_name)
-            end_point = points.get(end_name)
-            if start_point is not None and end_point is not None:
-                cv2.line(
-                    output,
-                    self._to_pixel_tuple(start_point),
-                    self._to_pixel_tuple(end_point),
-                    line_color,
-                    2,
-                )
-
         if self.role == "front":
+            for start_name, end_name in self._draw_connections(analysis.visible_side):
+                start_point = points.get(start_name)
+                end_point = points.get(end_name)
+                if start_point is not None and end_point is not None:
+                    cv2.line(
+                        output,
+                        self._to_pixel_tuple(start_point),
+                        self._to_pixel_tuple(end_point),
+                        line_color,
+                        2,
+                    )
             self._draw_front_helpers(output, points, helper_color)
         else:
-            self._draw_side_helpers(output, points, helper_color)
+            self._draw_side_helpers(
+                output,
+                points,
+                analysis.visible_side,
+                line_color,
+            )
 
-        for name, point in points.items():
+        for name in self._draw_point_names(analysis):
+            point = points.get(name)
+            if point is None:
+                continue
             cv2.circle(output, self._to_pixel_tuple(point), 5, point_color, -1)
 
         return output
@@ -367,25 +376,69 @@ class PostureAnalyzer:
 
         return points
 
-    def _required_points(self) -> tuple[str, ...]:
+    def _active_visible_side(self, points: dict[str, LandmarkPoint]) -> VisibleSide | None:
+        if self.role == "front":
+            return None
+        if self.visible_side in {"left", "right"}:
+            return self.visible_side
+
+        scores = {
+            side: self._side_candidate_score(points, side)
+            for side in ("left", "right")
+        }
+        return max(scores, key=scores.get)
+
+    def _side_candidate_score(self, points: dict[str, LandmarkPoint], side: VisibleSide) -> float:
+        required_names = (
+            f"{side}_eye_outer",
+            "chin_center",
+            f"{side}_ear",
+            f"{side}_shoulder",
+        )
+        present = [name for name in required_names if name in points]
+        score = len(present) * 100.0
+        if len(present) < len(required_names):
+            return score
+
+        eye = points[f"{side}_eye_outer"]
+        ear = points[f"{side}_ear"]
+        shoulder = points[f"{side}_shoulder"]
+        chin = points["chin_center"]
+        craniovertebral_angle = abs(self._angle_from_horizontal(shoulder, ear))
+        ear_shoulder_dx = abs(ear.x - shoulder.x)
+        face_height = max(abs(chin.y - eye.y), 1.0)
+        neck_height = abs(ear.y - shoulder.y)
+
+        # Prefer the side whose ear-to-shoulder vector looks like a real side-view
+        # neck line rather than a near-vertical line collapsed onto the face.
+        score += min(ear_shoulder_dx, 240.0) / 4.0
+        score -= abs(craniovertebral_angle - 50.0)
+        if 20.0 <= craniovertebral_angle <= 75.0:
+            score += 40.0
+        if 0.8 <= neck_height / face_height <= 5.0:
+            score += 20.0
+        return score
+
+    def _required_points(self, visible_side: VisibleSide | None = None) -> tuple[str, ...]:
         if self.role == "front":
             return self._FRONT_REQUIRED_POINTS
 
-        assert self.visible_side is not None
+        assert visible_side is not None
         return (
-            f"{self.visible_side}_eye_outer",
+            f"{visible_side}_eye_outer",
             "chin_center",
-            f"{self.visible_side}_ear",
-            f"{self.visible_side}_shoulder",
+            f"{visible_side}_ear",
+            f"{visible_side}_shoulder",
         )
 
-    def _optional_points(self) -> tuple[str, ...]:
+    def _optional_points(self, visible_side: VisibleSide | None = None) -> tuple[str, ...]:
         if self.role == "front":
             return self._FRONT_OPTIONAL_POINTS
 
+        assert visible_side is not None
         return (
             "nose_tip",
-            f"{self.visible_side}_hip",
+            f"{visible_side}_hip",
         )
 
     def _smooth_points(self, points: dict[str, LandmarkPoint]) -> dict[str, LandmarkPoint]:
@@ -413,10 +466,12 @@ class PostureAnalyzer:
     def _compute_metrics(
         self,
         landmarks: ViewLandmarks,
+        visible_side: VisibleSide | None,
     ) -> FrontMetrics | SideMetrics | None:
         if self.role == "front":
             return self._compute_front_metrics(landmarks.points)
-        return self._compute_side_metrics(landmarks.points)
+        assert visible_side is not None
+        return self._compute_side_metrics(landmarks.points, visible_side)
 
     def _compute_front_metrics(self, points: dict[str, LandmarkPoint]) -> FrontMetrics | None:
         left_eye = points["left_eye_outer"]
@@ -446,17 +501,20 @@ class PostureAnalyzer:
             ),
         )
 
-    def _compute_side_metrics(self, points: dict[str, LandmarkPoint]) -> SideMetrics | None:
-        assert self.visible_side is not None
-        eye = points[f"{self.visible_side}_eye_outer"]
-        ear = points[f"{self.visible_side}_ear"]
-        shoulder = points[f"{self.visible_side}_shoulder"]
+    def _compute_side_metrics(
+        self,
+        points: dict[str, LandmarkPoint],
+        visible_side: VisibleSide,
+    ) -> SideMetrics | None:
+        eye = points[f"{visible_side}_eye_outer"]
+        ear = points[f"{visible_side}_ear"]
+        shoulder = points[f"{visible_side}_shoulder"]
         chin = points["chin_center"]
         face_height = abs(chin.y - eye.y)
         neck_height = abs(ear.y - shoulder.y)
 
         trunk_forward_deg: Optional[float] = None
-        hip_name = f"{self.visible_side}_hip"
+        hip_name = f"{visible_side}_hip"
         if hip_name in points:
             trunk_forward_deg = self._angle_from_vertical(points[hip_name], shoulder)
 
@@ -508,43 +566,61 @@ class PostureAnalyzer:
         self,
         frame: np.ndarray,
         points: dict[str, LandmarkPoint],
-        color: tuple[int, int, int],
+        visible_side: VisibleSide | None,
+        line_color: tuple[int, int, int],
     ) -> None:
-        assert self.visible_side is not None
+        if visible_side is None:
+            return
         key_names = {
-            f"{self.visible_side}_ear",
-            f"{self.visible_side}_shoulder",
-            f"{self.visible_side}_eye_outer",
+            f"{visible_side}_eye_outer",
             "chin_center",
         }
         if not key_names.issubset(points):
             return
 
+        eye = points[f"{visible_side}_eye_outer"]
+        chin = points["chin_center"]
+
         cv2.line(
             frame,
-            self._to_pixel_tuple(points[f"{self.visible_side}_ear"]),
-            self._to_pixel_tuple(points[f"{self.visible_side}_shoulder"]),
-            color,
+            self._to_pixel_tuple(eye),
+            self._to_pixel_tuple(chin),
+            line_color,
             2,
         )
-        hip_name = f"{self.visible_side}_hip"
-        if hip_name in points:
+        if "nose_tip" in points:
             cv2.line(
                 frame,
-                self._to_pixel_tuple(points[hip_name]),
-                self._to_pixel_tuple(points[f"{self.visible_side}_shoulder"]),
-                color,
+                self._to_pixel_tuple(points["nose_tip"]),
+                self._to_pixel_tuple(chin),
+                line_color,
                 2,
             )
-        cv2.line(
-            frame,
-            self._to_pixel_tuple(points[f"{self.visible_side}_eye_outer"]),
-            self._to_pixel_tuple(points["chin_center"]),
-            color,
-            2,
-        )
 
-    def _draw_connections(self) -> tuple[tuple[str, str], ...]:
+    def _draw_point_names(self, analysis: FrameAnalysis) -> tuple[str, ...]:
+        if self.role == "front":
+            names = (
+                *analysis.required_points_present,
+                *analysis.optional_points_present,
+            )
+        elif analysis.visible_side is None:
+            names = ()
+        else:
+            names = (
+                f"{analysis.visible_side}_eye_outer",
+                "nose_tip",
+                "chin_center",
+                f"{analysis.visible_side}_ear",
+                f"{analysis.visible_side}_shoulder",
+                f"{analysis.visible_side}_hip",
+            )
+
+        return tuple(dict.fromkeys(names))
+
+    def _draw_connections(
+        self,
+        visible_side: VisibleSide | None = None,
+    ) -> tuple[tuple[str, str], ...]:
         if self.role == "front":
             return (
                 ("left_eye_outer", "right_eye_outer"),
@@ -553,11 +629,12 @@ class PostureAnalyzer:
                 ("nose_tip", "chin_center"),
             )
 
-        assert self.visible_side is not None
+        if visible_side is None:
+            return ()
         return (
-            (f"{self.visible_side}_ear", f"{self.visible_side}_shoulder"),
-            (f"{self.visible_side}_hip", f"{self.visible_side}_shoulder"),
-            (f"{self.visible_side}_eye_outer", "chin_center"),
+            (f"{visible_side}_ear", f"{visible_side}_shoulder"),
+            (f"{visible_side}_hip", f"{visible_side}_shoulder"),
+            (f"{visible_side}_eye_outer", "chin_center"),
             ("nose_tip", "chin_center"),
         )
 
