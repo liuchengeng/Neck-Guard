@@ -104,6 +104,15 @@ class BreakCoachTests(unittest.TestCase):
             self.assertNotIn("image", payload)
             self.assertNotIn("video", payload)
 
+    def test_popup_auto_start_can_suppress_duplicate_notification(self) -> None:
+        session = make_session(AppSettings(break_duration_seconds=60))
+
+        session.start_break_now(now=100.0, notify=False)
+
+        self.assertEqual(session.drain_notifications(), [])
+        self.assertEqual(session._break_state, "active")
+        self.assertEqual(session._metrics_logger.events[0][0], "break_started")
+
 
 if __name__ == "__main__":
     unittest.main()

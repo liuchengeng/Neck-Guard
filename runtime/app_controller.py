@@ -8,9 +8,11 @@ from dataclasses import replace
 import cv2
 from pynput import keyboard
 
-from runtime.monitoring_session import MonitoringSession, NotificationEvent
-from runtime.preview_renderer import WINDOW_NAME
+from runtime.break_window import BreakCoachWindow
+from runtime.monitoring_session import MonitoringSession, NotificationEvent, SessionSnapshot
+from runtime.preview_renderer import CALIBRATION_BUTTON_BOUNDS, WINDOW_NAME
 from runtime.settings_window import SettingsWindow
+from runtime.status_overlay import StatusOverlay
 from runtime.tray_controller import TrayController
 from utils.app_paths import get_logs_dir
 from utils.logging_setup import configure_logging
@@ -29,6 +31,7 @@ except ImportError:  # pragma: no cover - winsound is Windows only.
 
 LOGGER = logging.getLogger(__name__)
 SYNC_INTERVAL_SECONDS = 0.25
+START_WITH_PREVIEW = True
 
 
 class AppController:
@@ -46,10 +49,18 @@ class AppController:
         self.session = MonitoringSession(self.settings)
         self._stop_event = threading.Event()
         self._preview_lock = threading.Lock()
-        self._preview_visible = self.settings.show_preview or not self.settings.start_to_tray
+        self._preview_visible = self._initial_preview_visible(self.settings)
+        if self.settings.show_preview != self._preview_visible:
+            self.settings = replace(self.settings, show_preview=self._preview_visible)
+            self.settings_store.save(self.settings)
         self._sync_thread = threading.Thread(target=self._sync_loop, name="UiSync", daemon=True)
         self._preview_thread = threading.Thread(target=self._preview_loop, name="Preview", daemon=True)
         self._hotkeys = keyboard.GlobalHotKeys({self.settings.hotkey: self._handle_hotkey_calibrate})
+        self._status_overlay = StatusOverlay(on_open_preview=self._handle_show_preview)
+        self._break_window = BreakCoachWindow(
+            on_start_break=self._handle_break_popup_start,
+            on_snooze_break=self._handle_break_popup_snooze,
+        )
         self._settings_window = SettingsWindow(
             on_save_settings=self._handle_save_settings,
             default_alert_trigger_seconds=3.0,
@@ -70,6 +81,7 @@ class AppController:
     def run(self) -> None:
         LOGGER.info("Starting NeckGuard daily-use app")
         self.session.start()
+        self._status_overlay.start()
         self._sync_thread.start()
         self._preview_thread.start()
         self._hotkeys.start()
@@ -88,6 +100,8 @@ class AppController:
 
         self._tray.stop()
         self._join_thread(self._sync_thread, timeout=1.0)
+        self._break_window.close()
+        self._status_overlay.stop()
         self._join_thread(self._preview_thread, timeout=1.5)
         self.session.stop()
         self._destroy_preview_window()
@@ -100,6 +114,8 @@ class AppController:
                 preview_visible=self._get_preview_visible(),
                 autostart_enabled=self.settings.auto_start,
             )
+            self._status_overlay.update(snapshot)
+            self._sync_break_window(snapshot)
             for event in self.session.drain_notifications():
                 self._dispatch_notification(event)
             time.sleep(SYNC_INTERVAL_SECONDS)
@@ -120,11 +136,15 @@ class AppController:
             if not window_created:
                 cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
                 cv2.resizeWindow(WINDOW_NAME, frame.shape[1], frame.shape[0])
+                cv2.setMouseCallback(WINDOW_NAME, self._handle_preview_mouse)
                 window_created = True
             cv2.imshow(WINDOW_NAME, frame)
             key = cv2.waitKey(1) & 0xFF
             if key == 27:
                 self._set_preview_visible(False)
+                continue
+            if key in {ord("c"), ord("C")}:
+                self._request_calibration("preview hotkey")
                 continue
 
             try:
@@ -153,12 +173,30 @@ class AppController:
             LOGGER.exception("Failed to play notification sound")
 
     def _handle_hotkey_calibrate(self) -> None:
-        LOGGER.info("Calibration requested by hotkey")
-        self.session.request_calibration()
+        self._request_calibration("global hotkey")
 
     def _handle_tray_calibrate(self) -> None:
-        LOGGER.info("Calibration requested by tray")
+        self._request_calibration("tray")
+
+    def _request_calibration(self, source: str) -> None:
+        LOGGER.info("Calibration requested by %s", source)
         self.session.request_calibration()
+
+    def _handle_preview_mouse(
+        self,
+        event: int,
+        x: int,
+        y: int,
+        flags: int,
+        param: object,
+    ) -> None:
+        del flags, param
+        if event != cv2.EVENT_LBUTTONUP:
+            return
+
+        x1, y1, x2, y2 = CALIBRATION_BUTTON_BOUNDS
+        if x1 <= x <= x2 and y1 <= y <= y2:
+            self._request_calibration("preview button")
 
     def _handle_start_break(self) -> None:
         LOGGER.info("Break requested by tray")
@@ -166,6 +204,14 @@ class AppController:
 
     def _handle_snooze_break(self) -> None:
         LOGGER.info("Break snoozed by tray")
+        self.session.snooze_break()
+
+    def _handle_break_popup_start(self) -> None:
+        LOGGER.info("Break auto-started by coach window")
+        self.session.start_break_now(notify=False)
+
+    def _handle_break_popup_snooze(self) -> None:
+        LOGGER.info("Break snoozed by coach window")
         self.session.snooze_break()
 
     def _handle_toggle_pause(self) -> None:
@@ -219,6 +265,12 @@ class AppController:
             break_changed,
         )
 
+    def _sync_break_window(self, snapshot: SessionSnapshot) -> None:
+        if snapshot.break_state in {"due", "active"}:
+            self._break_window.show_or_update(snapshot, self.settings)
+        else:
+            self._break_window.close()
+
     def _handle_open_logs(self) -> None:
         open_in_explorer(get_logs_dir())
 
@@ -234,6 +286,11 @@ class AppController:
     def _get_preview_visible(self) -> bool:
         with self._preview_lock:
             return self._preview_visible
+
+    @staticmethod
+    def _initial_preview_visible(settings: AppSettings) -> bool:
+        del settings
+        return START_WITH_PREVIEW
 
     @staticmethod
     def _destroy_preview_window() -> None:

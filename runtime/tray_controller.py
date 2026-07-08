@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 from runtime.monitoring_session import SessionSnapshot
 
 LOGGER = logging.getLogger(__name__)
+MAX_TRAY_TITLE_LENGTH = 120
 
 
 class TrayController:
@@ -70,7 +71,7 @@ class TrayController:
             self._autostart_enabled = autostart_enabled
 
         self.icon.icon = self._create_icon(snapshot.tray_state)
-        self.icon.title = f"NeckGuard | {snapshot.status_message}"
+        self.icon.title = self._tray_title(snapshot.status_message)
         self.icon.menu = self._build_menu()
         self.icon.update_menu()
 
@@ -140,6 +141,13 @@ class TrayController:
 
     def _handle_exit(self, icon: pystray.Icon, item: pystray.MenuItem) -> None:
         self._on_exit()
+
+    @staticmethod
+    def _tray_title(status_message: str) -> str:
+        title = f"NeckGuard | {status_message}"
+        if len(title) <= MAX_TRAY_TITLE_LENGTH:
+            return title
+        return f"{title[: MAX_TRAY_TITLE_LENGTH - 3].rstrip()}..."
 
     @staticmethod
     def _create_icon(state: str) -> Image.Image:

@@ -2,7 +2,7 @@
 
 ## Overview
 
-NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance process, creates `AppController`, and hands control to a system tray loop. The controller starts capture, analysis, monitoring, preview, settings, hotkey, logging, and Windows startup integration.
+NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance process, creates `AppController`, and hands control to a system tray loop. The controller starts capture, analysis, monitoring, preview, desktop status overlay, break coach popup, settings, hotkey, logging, and Windows startup integration.
 
 ## Entry Point
 
@@ -13,7 +13,9 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 - `runtime/app_controller.py`: application lifecycle, tray callbacks, preview thread, hotkey, settings window, logging, and Windows startup synchronization.
 - `runtime/monitoring_session.py`: camera capture workers, analysis workers, calibration state, monitoring state, break reminder state, deviation thresholds, guidance selection, and notification events.
 - `runtime/metrics_logger.py`: local JSONL diagnostics for posture metrics, deviations, alerts, break reminders, settings changes, and calibration outcomes without frame data.
-- `runtime/preview_renderer.py`: OpenCV/Pillow preview canvas with stream cards and posture guidance.
+- `runtime/preview_renderer.py`: OpenCV/Pillow preview canvas with stream cards, a calibration button, and posture guidance.
+- `runtime/status_overlay.py`: Win32 layered always-on-top desktop status badge with color-coded monitoring state.
+- `runtime/break_window.py`: Tkinter follow-along break coach popup with countdown, highlighted actions, and snooze.
 - `runtime/tray_controller.py`: Pystray icon, default preview-open action, menu, status updates, and notifications.
 - `runtime/settings_window.py`: Tkinter settings window for startup launch, alert timing, sensitivity, side camera visible side, and break reminders.
 - `runtime/guidance.py`: posture guidance templates and hint construction.
@@ -24,14 +26,17 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 ## Control Flow
 
 1. `app.py` acquires a Windows mutex through `SingleInstanceGuard`.
-2. `AppController` configures DPI, logging, settings, startup state, session, tray, preview thread, sync thread, hotkey, and settings window.
+2. `AppController` configures DPI, logging, settings, startup state, session, tray, preview thread, desktop status overlay, break coach popup, sync thread, hotkey, and settings window. The preview is opened by default on each app start.
 3. `MonitoringSession.start()` starts capture and analysis workers for front and side streams, then starts the control loop.
 4. Capture workers read frames through `CameraCapture`.
 5. Analysis workers process new frames through `PostureAnalyzer`.
 6. The control loop waits for both streams, handles arming and calibration, stores an in-memory `PostureBaseline`, updates fixed-interval break reminders, evaluates sensitivity-scaled deviations, selects guidance, records metrics diagnostics, and queues notification events.
-7. The app sync thread updates the tray and dispatches notifications.
-8. Double-clicking the tray icon invokes the default `Open Preview` action without hiding an already visible preview.
-9. The preview thread renders annotated frames and guidance through OpenCV.
+7. The app sync thread updates the tray, desktop status overlay, break coach popup, and dispatches notifications.
+8. The desktop status overlay stays topmost as a draggable status badge, shows without taking focus, periodically refreshes its topmost layer for desktop and borderless-window apps, and maps session state to gray, blue, green, yellow, or red.
+9. When a micro break is due, the break coach popup opens automatically, starts the break countdown without a second system notification, highlights the current action, and closes after the break is snoozed, completed, or no longer active.
+10. Double-clicking the tray icon invokes the default `Open Preview` action without hiding an already visible preview.
+11. Clicking the preview header button or pressing `C` in the focused preview window requests calibration.
+12. The preview thread renders annotated frames and guidance through OpenCV.
 
 ## State And Data Flow
 

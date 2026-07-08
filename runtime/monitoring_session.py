@@ -29,7 +29,7 @@ LOGGER = logging.getLogger(__name__)
 
 TRACKING_LOST_TIMEOUT_SECONDS = 1.0
 CONTROL_LOOP_SECONDS = 0.05
-WARNING_THRESHOLD_RATIO = 0.6
+WARNING_THRESHOLD_RATIO = 0.75
 METRICS_LOG_INTERVAL_SECONDS = 1.0
 BREAK_STEPS = (
     "Relax your shoulders and let them drop.",
@@ -39,9 +39,9 @@ BREAK_STEPS = (
 BREAK_SUPPRESSED_MODES = {"arming", "calibrating"}
 BreakState = Literal["disabled", "idle", "due", "active", "snoozed"]
 SENSITIVITY_THRESHOLD_SCALE = {
-    "low": 1.25,
-    "normal": 1.0,
-    "high": 0.75,
+    "low": 1.5,
+    "normal": 1.2,
+    "high": 0.9,
 }
 
 FRONT_THRESHOLDS = {
@@ -560,7 +560,7 @@ class MonitoringSession:
             self._notifications.clear()
             return events
 
-    def start_break_now(self, now: float | None = None) -> None:
+    def start_break_now(self, now: float | None = None, *, notify: bool = True) -> None:
         with self._lock:
             current_time = time.monotonic() if now is None else now
             if not self.settings.break_reminders_enabled:
@@ -574,7 +574,7 @@ class MonitoringSession:
                     False,
                 )
                 return
-            self._start_break(current_time, source="manual")
+            self._start_break(current_time, source="manual", notify=notify)
 
     def snooze_break(self, now: float | None = None) -> None:
         with self._lock:
@@ -770,13 +770,14 @@ class MonitoringSession:
             },
         )
 
-    def _start_break(self, now: float, *, source: str) -> None:
+    def _start_break(self, now: float, *, source: str, notify: bool = True) -> None:
         self._break_state = "active"
         self._break_started_at = now
         self._break_last_tick_at = now
         self._break_elapsed_seconds = 0.0
         self._break_snooze_until = None
-        self._queue_notification("NeckGuard Break", self._break_message(), "info", False)
+        if notify:
+            self._queue_notification("NeckGuard Break", self._break_message(), "info", False)
         self._log_diagnostic(
             "break_started",
             {

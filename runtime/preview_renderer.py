@@ -25,6 +25,14 @@ CARD_GAP = 20
 GUIDANCE_HEIGHT = 196
 CANVAS_WIDTH = CANVAS_PADDING * 2 + FRAME_WIDTH * 2 + CARD_GAP
 CANVAS_HEIGHT = CANVAS_PADDING * 3 + HEADER_HEIGHT + CARD_HEIGHT + GUIDANCE_HEIGHT
+CALIBRATION_BUTTON_BOUNDS = (
+    CANVAS_WIDTH - CANVAS_PADDING - 458,
+    CANVAS_PADDING + 28,
+    CANVAS_WIDTH - CANVAS_PADDING - 236,
+    CANVAS_PADDING + 76,
+)
+HEADER_TEXT_X = CANVAS_PADDING + 28
+HEADER_TEXT_MAX_X = CALIBRATION_BUTTON_BOUNDS[0] - 24
 
 
 @dataclass(frozen=True)
@@ -78,18 +86,32 @@ class PreviewRenderer:
         )
         draw.rounded_rectangle(header_bounds, radius=22, fill=color)
 
+        title = self._fit_text(
+            draw,
+            "NeckGuard Posture Coach",
+            self._fonts["title"],
+            HEADER_TEXT_MAX_X - (CANVAS_PADDING + 24),
+        )
         draw.text(
             (CANVAS_PADDING + 24, CANVAS_PADDING + 18),
-            "NeckGuard Posture Coach",
+            title,
             font=self._fonts["title"],
             fill="#F5F7FA",
         )
-        draw.text(
-            (CANVAS_PADDING + 28, CANVAS_PADDING + 60),
+        status_text = self._fit_text(
+            draw,
             f"{self._mode_title(snapshot.mode)}  |  {snapshot.status_message}",
+            self._fonts["body"],
+            HEADER_TEXT_MAX_X - HEADER_TEXT_X,
+        )
+        draw.text(
+            (HEADER_TEXT_X, CANVAS_PADDING + 60),
+            status_text,
             font=self._fonts["body"],
             fill="#F5F7FA",
         )
+
+        self._draw_calibration_button(draw, snapshot)
 
         right_lines = [
             f"Front: {'Online' if snapshot.front_online else 'Offline'}",
@@ -105,6 +127,32 @@ class PreviewRenderer:
                 font=self._fonts["small"],
                 fill="#E6EDF3",
             )
+
+    def _draw_calibration_button(
+        self,
+        draw: ImageDraw.ImageDraw,
+        snapshot: "SessionSnapshot",
+    ) -> None:
+        x1, y1, x2, y2 = CALIBRATION_BUTTON_BOUNDS
+        if snapshot.mode in {"arming", "calibrating"}:
+            label = "Calibrating..."
+            fill = "#2A3240"
+            outline = "#8AA4C2"
+            text_fill = "#DDE7F0"
+        else:
+            label = "Start Calibration"
+            fill = "#F5F7FA"
+            outline = "#FFFFFF"
+            text_fill = "#0D1117"
+
+        draw.rounded_rectangle((x1, y1, x2, y2), radius=18, fill=fill, outline=outline, width=2)
+        text_width, text_height = self._text_size(draw, label, self._fonts["small"])
+        draw.text(
+            (x1 + (x2 - x1 - text_width) / 2, y1 + (y2 - y1 - text_height) / 2 - 1),
+            label,
+            font=self._fonts["small"],
+            fill=text_fill,
+        )
 
     def _draw_stream_cards(
         self,
@@ -296,7 +344,7 @@ class PreviewRenderer:
             )
         else:
             title = "Time for a 60-second neck reset"
-            footer = "Use Start Break Now or Snooze Break from the tray menu."
+            footer = "Follow the break popup, or use the tray menu to snooze."
 
         body = "  ".join(
             f"{index}. {step}"
@@ -346,7 +394,7 @@ class PreviewRenderer:
         if snapshot.mode == "awaiting_calibration":
             return (
                 "Calibrate an upright posture first",
-                "Sit in a natural, relaxed, upright position, then choose Start Calibration from the tray menu.",
+                "Sit in a natural, relaxed, upright position, then click Start Calibration above or press C.",
                 "After calibration, reminders are based on your personal baseline.",
             )
         if snapshot.mode == "arming":
@@ -437,6 +485,32 @@ class PreviewRenderer:
         for index, line in enumerate(lines):
             draw.text((x, y + index * (line_height + line_spacing)), line, font=font, fill=fill)
         return y + len(lines) * (line_height + line_spacing)
+
+    def _fit_text(
+        self,
+        draw: ImageDraw.ImageDraw,
+        text: str,
+        font: ImageFont.ImageFont,
+        max_width: int,
+    ) -> str:
+        if self._text_size(draw, text, font)[0] <= max_width:
+            return text
+
+        suffix = "..."
+        suffix_width = self._text_size(draw, suffix, font)[0]
+        if suffix_width >= max_width:
+            return suffix
+
+        low = 0
+        high = len(text)
+        while low < high:
+            mid = (low + high + 1) // 2
+            candidate = f"{text[:mid].rstrip()}{suffix}"
+            if self._text_size(draw, candidate, font)[0] <= max_width:
+                low = mid
+            else:
+                high = mid - 1
+        return f"{text[:low].rstrip()}{suffix}"
 
     def _load_font(self, size: int) -> ImageFont.ImageFont:
         for candidate in self._font_candidates():

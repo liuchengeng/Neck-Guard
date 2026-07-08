@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import unittest
 
+from PIL import Image, ImageDraw
+
 from runtime.monitoring_session import BREAK_STEPS, SessionSnapshot
-from runtime.preview_renderer import PreviewRenderer
+from runtime.preview_renderer import (
+    CALIBRATION_BUTTON_BOUNDS,
+    HEADER_TEXT_X,
+    PreviewRenderer,
+)
 
 
 def make_snapshot(**overrides: object) -> SessionSnapshot:
@@ -46,6 +52,25 @@ class PreviewBreakTests(unittest.TestCase):
         _, _, footer = renderer._idle_guidance(snapshot)
 
         self.assertEqual(footer, "Next micro break in about 10 min.")
+
+    def test_long_header_status_is_clipped_before_calibration_button(self) -> None:
+        renderer = PreviewRenderer()
+        draw = ImageDraw.Draw(Image.new("RGB", (900, 160)))
+        max_width = CALIBRATION_BUTTON_BOUNDS[0] - 24 - HEADER_TEXT_X
+        long_status = (
+            "Preparing calibration | Front view: Missing required points: "
+            "Left eye outer, Right eye outer, chin, side view missing required points"
+        )
+
+        fitted = renderer._fit_text(
+            draw,
+            long_status,
+            renderer._fonts["body"],
+            max_width,
+        )
+
+        self.assertTrue(fitted.endswith("..."))
+        self.assertLessEqual(renderer._text_size(draw, fitted, renderer._fonts["body"])[0], max_width)
 
 
 if __name__ == "__main__":

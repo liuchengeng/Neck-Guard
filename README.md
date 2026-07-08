@@ -29,11 +29,12 @@ Main entry points:
 - Dual-camera health checks and automatic reconnection.
 - Manual upright-posture calibration.
 - Dedicated front-view and side-view posture landmarks.
-- Coaching-style preview window.
+- Coaching-style preview window that opens on app startup.
+- Always-on-top desktop status badge with color-coded posture state.
 - Actionable posture adjustment guidance.
 - Configurable alert trigger duration.
 - Configurable sensitivity and side-camera visible side.
-- Fixed-interval micro-break coach with tray start and snooze actions.
+- Fixed-interval micro-break coach with an automatic follow-along popup, countdown, and snooze action.
 - Local metrics diagnostics for calibration and posture-alert tuning without saving images.
 - Tray residency, double-click preview opening, global hotkey, and optional startup launch.
 - Windows one-folder build output.
@@ -126,12 +127,17 @@ dist/NeckGuard/
 ## Usage
 
 - The app starts in the system tray by default.
-- Double-click the tray icon to open the preview window.
+- The preview window opens automatically when the app starts.
+- A clear always-on-top desktop status badge stays near the right side of the screen: green is stable, yellow means check posture, red means adjust now, blue means calibration or micro break, and gray means waiting, paused, or offline.
+- Drag the status badge to move it. Double-click it to reopen the preview.
+- The status badge periodically refreshes its topmost layer so it can stay visible over normal desktop apps and many borderless-window games. Exclusive fullscreen games can still hide desktop overlays; use borderless windowed mode when you need the badge during gameplay.
+- Click `Start Calibration` in the preview header or press `C` while the preview window is focused to calibrate.
+- Double-click the tray icon to reopen the preview window after closing it.
 - Use the tray menu to start calibration, start or snooze a micro break, pause monitoring, show or hide the preview, enable startup launch, or open settings.
 - The default full-alert trigger duration is `3.0` seconds.
-- Sensitivity supports `low`, `normal`, and `high`; `normal` preserves the baseline threshold behavior.
+- Sensitivity supports `low`, `normal`, and `high`; `normal` is now more forgiving than the initial baseline, `high` is more sensitive, and `low` is the most conservative.
 - The side camera visible side can be set to `auto`, `left`, or `right`; `auto` is the default. Changing it requires recalibration.
-- Break reminders are enabled by default every `30` minutes, with a `60` second micro-break flow and a `10` minute snooze.
+- Break reminders are enabled by default every `30` minutes. When due, a `NeckGuard Break` popup opens automatically, starts a `60` second countdown, highlights the three follow-along actions, and offers a `10` minute snooze.
 - The preview window prioritizes coaching guidance over raw debug output.
 
 ## Local Settings And Data

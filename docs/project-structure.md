@@ -72,7 +72,9 @@ Ignored local artifacts currently present on this machine include `.venv/`, `bui
 | `app.py` | Startup entry point | keep | already correct | Documented entry point and import paths depend on the current root-level startup file. |
 | `camera/` | Camera capture package | keep | already correct | Source package used by `runtime/monitoring_session.py`. |
 | `runtime/` | Runtime orchestration and UI package | keep | already correct | Contains app controller, tray, preview, settings, guidance, and monitoring state machine. |
+| `runtime/break_window.py` | Break coach popup | keep | fixed now | Shows the automatic follow-along break countdown and snooze control. |
 | `runtime/metrics_logger.py` | Local metrics diagnostics writer | keep | already correct | Appends JSONL runtime metrics outside the repository and drops image/video payload keys. |
+| `runtime/status_overlay.py` | Always-on-top desktop status badge | keep | fixed now | Provides a clear color-coded posture state surface independent of the tray and preview window. |
 | `utils/` | Shared utilities and Windows integration | keep | already correct | Contains paths, settings, logging, single-instance guard, and Windows helpers. |
 | `utils/config/*.task` | Bundled MediaPipe model assets | keep | already correct | Tracked assets required by local and packaged runs. |
 | `vision/` | Posture analysis package | keep | already correct | Contains MediaPipe analyzers and posture metrics. |
