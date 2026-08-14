@@ -11,7 +11,20 @@ from dataclasses import dataclass
 from ctypes import wintypes
 from typing import TYPE_CHECKING
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
+
+from runtime.ui_theme import (
+    ACTIVE,
+    ALERT,
+    BORDER,
+    INACTIVE,
+    STABLE,
+    SURFACE_ELEVATED,
+    TEXT,
+    TEXT_MUTED,
+    WARNING,
+    pillow_font,
+)
 
 if TYPE_CHECKING:
     from runtime.monitoring_session import SessionSnapshot
@@ -26,11 +39,11 @@ HIT_TEST_ALPHA = 1
 TOPMOST_REFRESH_SECONDS = 0.5
 
 STATUS_COLORS = {
-    "stable": "#16A34A",
-    "warning": "#D97706",
-    "alert": "#DC2626",
-    "active": "#2563EB",
-    "idle": "#64748B",
+    "stable": STABLE,
+    "warning": WARNING,
+    "alert": ALERT,
+    "active": ACTIVE,
+    "idle": INACTIVE,
 }
 
 
@@ -53,25 +66,43 @@ def render_status_badge(status: OverlayStatus, *, size: int = BADGE_SIZE) -> Ima
     def box(values: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
         return tuple(px(value) for value in values)
 
-    shadow = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    shadow_draw = ImageDraw.Draw(shadow)
-    shadow_draw.ellipse(box((14, 16, 86, 88)), fill=(15, 23, 42, 62))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(px(3.2)))
-    image.alpha_composite(shadow)
-
     draw = ImageDraw.Draw(image)
     status_color = _hex_to_rgb(status.color)
+    surface_color = _hex_to_rgb(SURFACE_ELEVATED)
+    border_color = _hex_to_rgb(BORDER)
+    text_color = _hex_to_rgb(TEXT)
+    muted_color = _hex_to_rgb(TEXT_MUTED)
 
-    draw.ellipse(box((10, 7, 82, 79)), fill=(248, 250, 252, 255), outline=(203, 213, 225, 255), width=px(2))
-    draw.ellipse(box((16, 13, 76, 73)), fill=(226, 232, 240, 255))
-    draw.ellipse(box((19, 16, 73, 70)), fill=(*status_color, 255))
+    draw.rounded_rectangle(
+        box((8, 8, 88, 88)),
+        radius=px(14),
+        fill=(*surface_color, 248),
+        outline=(*border_color, 255),
+        width=px(1),
+    )
+    draw.rounded_rectangle(box((24, 15, 72, 19)), radius=px(2), fill=(*status_color, 255))
 
-    draw.line(box((48, 43, 48, 58)), fill=(255, 255, 255, 255), width=px(6))
-    draw.line(box((34, 62, 62, 62)), fill=(255, 255, 255, 255), width=px(6))
-    draw.ellipse(box((40, 29, 56, 45)), fill=(255, 255, 255, 255))
-
-    draw.ellipse(box((62, 58, 86, 82)), fill=(248, 250, 252, 255), outline=(203, 213, 225, 255), width=px(2))
-    draw.ellipse(box((68, 64, 80, 76)), fill=(*status_color, 255))
+    label_size = 18 if len(status.label) <= 3 else 14
+    label_font = pillow_font(px(label_size), bold=True)
+    detail_font = pillow_font(px(10))
+    label = status.label.upper()
+    detail = status.detail.upper()
+    label_box = draw.textbbox((0, 0), label, font=label_font)
+    detail_box = draw.textbbox((0, 0), detail, font=detail_font)
+    label_width = label_box[2] - label_box[0]
+    detail_width = detail_box[2] - detail_box[0]
+    draw.text(
+        ((canvas_size - label_width) / 2, px(31)),
+        label,
+        font=label_font,
+        fill=(*text_color, 255),
+    )
+    draw.text(
+        ((canvas_size - detail_width) / 2, px(63)),
+        detail,
+        font=detail_font,
+        fill=(*muted_color, 255),
+    )
 
     badge = image.resize((size, size), Image.Resampling.LANCZOS)
     return _add_hit_test_alpha(badge)
@@ -162,7 +193,7 @@ class _Win32LayeredBadge:
         y = max(0, screen_height - BADGE_SIZE - BADGE_MARGIN_Y)
 
         hwnd = user32.CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             self._class_name,
             "NeckGuard Status",
             WS_POPUP,

@@ -7,11 +7,12 @@ from PIL import Image, ImageDraw
 
 from runtime.monitoring_session import BREAK_STEPS, SessionSnapshot
 from runtime.preview_renderer import (
-    CALIBRATION_BUTTON_BOUNDS,
+    HEADER_TEXT_MAX_X,
     HEADER_TEXT_X,
     PreviewStreamState,
     PreviewRenderer,
 )
+from runtime.ui_theme import ACTIVE, STABLE, WARNING
 from vision.posture_monitor import CalibrationQuality, FrameAnalysis, FrontMetrics, ViewLandmarks
 
 
@@ -43,11 +44,11 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
 
 
 class PreviewBreakTests(unittest.TestCase):
-    def test_due_break_uses_break_card_fill(self) -> None:
+    def test_due_break_uses_active_accent(self) -> None:
         renderer = PreviewRenderer()
         snapshot = make_snapshot(break_state="due", next_break_due_seconds=0.0)
 
-        self.assertEqual(renderer._guidance_fill(snapshot), "#1E4F91")
+        self.assertEqual(renderer._guidance_accent(snapshot), ACTIVE)
 
     def test_due_break_title_uses_configured_duration(self) -> None:
         renderer = PreviewRenderer()
@@ -66,7 +67,7 @@ class PreviewBreakTests(unittest.TestCase):
     def test_long_header_status_is_clipped_before_calibration_button(self) -> None:
         renderer = PreviewRenderer()
         draw = ImageDraw.Draw(Image.new("RGB", (900, 160)))
-        max_width = CALIBRATION_BUTTON_BOUNDS[0] - 24 - HEADER_TEXT_X
+        max_width = HEADER_TEXT_MAX_X - HEADER_TEXT_X - 18
         long_status = (
             "Preparing calibration | Front view: Missing required points: "
             "Left eye outer, Right eye outer, chin, side view missing required points"
@@ -116,7 +117,7 @@ class PreviewBreakTests(unittest.TestCase):
         )
 
         self.assertEqual(status, "Adjust setup")
-        self.assertEqual(fill, "#7A4A18")
+        self.assertEqual(fill, WARNING)
 
     def test_monitoring_displays_metrics_even_when_calibration_quality_is_not_ready(self) -> None:
         renderer = PreviewRenderer()
@@ -153,7 +154,7 @@ class PreviewBreakTests(unittest.TestCase):
         )
 
         self.assertEqual(status, "Ready")
-        self.assertEqual(fill, "#23663F")
+        self.assertEqual(fill, STABLE)
         self.assertIn("Head tilt", draw.text.call_args_list[0].args[1])
 
 

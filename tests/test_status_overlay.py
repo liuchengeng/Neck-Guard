@@ -60,6 +60,7 @@ class StatusOverlayTests(unittest.TestCase):
         self.assertEqual(badge.getpixel((0, 0))[3], HIT_TEST_ALPHA)
         self.assertEqual(badge.getpixel((0, 0))[:3], (255, 255, 255))
         self.assertNotEqual(badge.getpixel((BADGE_SIZE // 2, BADGE_SIZE // 2))[:3], (0, 0, 0))
+        self.assertTrue(all(channel < 80 for channel in badge.getpixel((16, 30))[:3]))
 
     def test_status_badge_keeps_full_tile_available_for_dragging(self) -> None:
         badge = render_status_badge(OverlayStatus("stable", STATUS_COLORS["stable"], "OK", "stable"))

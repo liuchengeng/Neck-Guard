@@ -5,7 +5,13 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import messagebox, ttk
 
+from runtime.ui_theme import BORDER, CANVAS, configure_ttk_style
 from utils.settings_store import AppSettings
+
+SETTINGS_WINDOW_WIDTH = 560
+SETTINGS_WINDOW_HEIGHT = 820
+SETTINGS_WINDOW_MIN_WIDTH = 540
+SETTINGS_WINDOW_MIN_HEIGHT = 760
 
 
 class SettingsWindow:
@@ -37,37 +43,46 @@ class SettingsWindow:
     def _run_window(self, settings: AppSettings) -> None:
         root = tk.Tk()
         root.title("NeckGuard Settings")
-        root.resizable(False, False)
-        root.geometry("500x610")
+        root.minsize(SETTINGS_WINDOW_MIN_WIDTH, SETTINGS_WINDOW_MIN_HEIGHT)
+        root.resizable(True, True)
+        root.geometry(f"{SETTINGS_WINDOW_WIDTH}x{SETTINGS_WINDOW_HEIGHT}")
+        root.configure(bg=CANVAS)
+        configure_ttk_style(root)
 
-        container = ttk.Frame(root, padding=18)
+        container = ttk.Frame(root, padding=(24, 22), style="NG.TFrame")
         container.pack(fill="both", expand=True)
 
+        ttk.Label(container, text="Settings", style="NG.Title.TLabel").pack(anchor="w")
         ttk.Label(
             container,
-            text="General",
-            font=("Microsoft YaHei UI", 11, "bold"),
-        ).pack(anchor="w")
+            text="Tune monitoring and break behavior. Changes apply as soon as you save.",
+            style="NG.Caption.TLabel",
+        ).pack(anchor="w", pady=(4, 20))
+
+        ttk.Label(container, text="GENERAL", style="NG.Section.TLabel").pack(anchor="w")
         auto_start_var = tk.BooleanVar(value=settings.auto_start)
         ttk.Checkbutton(
             container,
             text="Launch NeckGuard when Windows starts",
             variable=auto_start_var,
+            style="NG.TCheckbutton",
         ).pack(anchor="w", pady=(10, 18))
+
+        tk.Frame(container, bg=BORDER, height=1).pack(fill="x", pady=(0, 18))
 
         ttk.Label(
             container,
-            text="Full Alert Timing",
-            font=("Microsoft YaHei UI", 11, "bold"),
+            text="POSTURE MONITORING",
+            style="NG.Section.TLabel",
         ).pack(anchor="w")
         ttk.Label(
             container,
             text="Alert trigger duration (seconds)",
-            font=("Microsoft YaHei UI", 10),
+            style="NG.TLabel",
         ).pack(anchor="w", pady=(14, 4))
 
         value_var = tk.StringVar(value=f"{settings.alert_trigger_seconds:.1f}")
-        entry = ttk.Entry(container, textvariable=value_var, width=14)
+        entry = ttk.Entry(container, textvariable=value_var, width=16, style="NG.TEntry")
         entry.pack(anchor="w")
         entry.focus_set()
         entry.selection_range(0, tk.END)
@@ -75,14 +90,14 @@ class SettingsWindow:
         helper = ttk.Label(
             container,
             text="Allowed range: 1.0 - 10.0. One decimal place is supported. Changes apply immediately.",
-            font=("Microsoft YaHei UI", 9),
+            style="NG.Caption.TLabel",
         )
         helper.pack(anchor="w", pady=(8, 18))
 
         ttk.Label(
             container,
             text="Sensitivity",
-            font=("Microsoft YaHei UI", 10),
+            style="NG.TLabel",
         ).pack(anchor="w", pady=(0, 4))
         sensitivity_var = tk.StringVar(value=settings.sensitivity)
         sensitivity_combo = ttk.Combobox(
@@ -90,14 +105,15 @@ class SettingsWindow:
             textvariable=sensitivity_var,
             values=("low", "normal", "high"),
             state="readonly",
-            width=14,
+            width=16,
+            style="NG.TCombobox",
         )
         sensitivity_combo.pack(anchor="w")
 
         ttk.Label(
             container,
             text="Side camera visible side",
-            font=("Microsoft YaHei UI", 10),
+            style="NG.TLabel",
         ).pack(anchor="w", pady=(14, 4))
         side_var = tk.StringVar(value=settings.side_visible_side)
         side_combo = ttk.Combobox(
@@ -105,46 +121,49 @@ class SettingsWindow:
             textvariable=side_var,
             values=("auto", "left", "right"),
             state="readonly",
-            width=14,
+            width=16,
+            style="NG.TCombobox",
         )
         side_combo.pack(anchor="w")
         ttk.Label(
             container,
             text="Changing the visible side clears the current baseline and requires recalibration.",
-            font=("Microsoft YaHei UI", 9),
+            style="NG.Caption.TLabel",
         ).pack(anchor="w", pady=(8, 16))
 
         defaults = AppSettings()
+        tk.Frame(container, bg=BORDER, height=1).pack(fill="x", pady=(0, 18))
         ttk.Label(
             container,
-            text="Break Coach",
-            font=("Microsoft YaHei UI", 11, "bold"),
+            text="BREAK COACH",
+            style="NG.Section.TLabel",
         ).pack(anchor="w")
         break_enabled_var = tk.BooleanVar(value=settings.break_reminders_enabled)
         ttk.Checkbutton(
             container,
             text="Enable micro-break reminders",
             variable=break_enabled_var,
+            style="NG.TCheckbutton",
         ).pack(anchor="w", pady=(8, 8))
 
-        break_grid = ttk.Frame(container)
+        break_grid = ttk.Frame(container, style="NG.TFrame")
         break_grid.pack(anchor="w", fill="x")
-        ttk.Label(break_grid, text="Interval (minutes)").grid(row=0, column=0, sticky="w")
-        ttk.Label(break_grid, text="Duration (seconds)").grid(row=0, column=1, sticky="w", padx=(16, 0))
-        ttk.Label(break_grid, text="Snooze (minutes)").grid(row=0, column=2, sticky="w", padx=(16, 0))
+        ttk.Label(break_grid, text="Interval (minutes)", style="NG.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(break_grid, text="Duration (seconds)", style="NG.TLabel").grid(row=0, column=1, sticky="w", padx=(16, 0))
+        ttk.Label(break_grid, text="Snooze (minutes)", style="NG.TLabel").grid(row=0, column=2, sticky="w", padx=(16, 0))
 
         interval_var = tk.StringVar(value=str(settings.break_interval_minutes))
         duration_var = tk.StringVar(value=str(settings.break_duration_seconds))
         snooze_var = tk.StringVar(value=str(settings.break_snooze_minutes))
-        ttk.Entry(break_grid, textvariable=interval_var, width=12).grid(row=1, column=0, sticky="w", pady=(4, 0))
-        ttk.Entry(break_grid, textvariable=duration_var, width=12).grid(
+        ttk.Entry(break_grid, textvariable=interval_var, width=13, style="NG.TEntry").grid(row=1, column=0, sticky="w", pady=(4, 0))
+        ttk.Entry(break_grid, textvariable=duration_var, width=13, style="NG.TEntry").grid(
             row=1,
             column=1,
             sticky="w",
             padx=(16, 0),
             pady=(4, 0),
         )
-        ttk.Entry(break_grid, textvariable=snooze_var, width=12).grid(
+        ttk.Entry(break_grid, textvariable=snooze_var, width=13, style="NG.TEntry").grid(
             row=1,
             column=2,
             sticky="w",
@@ -154,11 +173,12 @@ class SettingsWindow:
         ttk.Label(
             container,
             text="Break reminders pause with monitoring and do not require recalibration.",
-            font=("Microsoft YaHei UI", 9),
+            style="NG.Caption.TLabel",
         ).pack(anchor="w", pady=(8, 18))
 
-        buttons = ttk.Frame(container)
-        buttons.pack(fill="x")
+        tk.Frame(container, bg=BORDER, height=1).pack(fill="x", pady=(0, 18))
+        buttons = ttk.Frame(container, style="NG.TFrame")
+        buttons.pack(fill="x", side="bottom")
 
         def reset_default() -> None:
             auto_start_var.set(defaults.auto_start)
@@ -247,9 +267,9 @@ class SettingsWindow:
                 return None
             return value
 
-        ttk.Button(buttons, text="Save", command=save).pack(side="left")
-        ttk.Button(buttons, text="Cancel", command=close_window).pack(side="left", padx=(10, 0))
-        ttk.Button(buttons, text="Restore Default", command=reset_default).pack(side="right")
+        ttk.Button(buttons, text="Restore defaults", command=reset_default, style="NG.Secondary.TButton").pack(side="left")
+        ttk.Button(buttons, text="Save settings", command=save, style="NG.Primary.TButton").pack(side="right")
+        ttk.Button(buttons, text="Cancel", command=close_window, style="NG.Secondary.TButton").pack(side="right", padx=(0, 10))
 
         root.protocol("WM_DELETE_WINDOW", close_window)
         root.mainloop()

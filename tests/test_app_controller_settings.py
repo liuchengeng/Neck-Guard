@@ -9,6 +9,12 @@ import cv2
 from runtime.monitoring_session import BREAK_STEPS, SessionSnapshot
 from runtime.app_controller import AppController
 from runtime.preview_renderer import CALIBRATION_BUTTON_BOUNDS
+from runtime.settings_window import (
+    SETTINGS_WINDOW_HEIGHT,
+    SETTINGS_WINDOW_MIN_HEIGHT,
+    SETTINGS_WINDOW_MIN_WIDTH,
+    SETTINGS_WINDOW_WIDTH,
+)
 from runtime.tray_controller import MAX_TRAY_TITLE_LENGTH, TrayController
 from utils.settings_store import AppSettings
 
@@ -141,6 +147,12 @@ class AppControllerSettingsTests(unittest.TestCase):
         controller._handle_break_popup_start()
 
         self.assertEqual(controller.session.break_start_notify_values, [False])
+
+    def test_settings_window_reserves_space_for_all_sections_and_actions(self) -> None:
+        self.assertGreaterEqual(SETTINGS_WINDOW_MIN_WIDTH, 540)
+        self.assertGreaterEqual(SETTINGS_WINDOW_MIN_HEIGHT, 760)
+        self.assertGreaterEqual(SETTINGS_WINDOW_WIDTH, SETTINGS_WINDOW_MIN_WIDTH)
+        self.assertGreaterEqual(SETTINGS_WINDOW_HEIGHT, SETTINGS_WINDOW_MIN_HEIGHT)
 
 
 def make_snapshot(**overrides: object) -> SessionSnapshot:

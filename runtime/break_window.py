@@ -9,6 +9,18 @@ from dataclasses import dataclass
 from tkinter import ttk
 from typing import TYPE_CHECKING
 
+from runtime.ui_theme import (
+    ACTIVE,
+    ACTIVE_SOFT,
+    BORDER,
+    CANVAS,
+    SURFACE,
+    SURFACE_ACTIVE,
+    TEXT,
+    TEXT_BODY,
+    TEXT_MUTED,
+    configure_ttk_style,
+)
 from utils.settings_store import AppSettings
 
 if TYPE_CHECKING:
@@ -126,12 +138,11 @@ class BreakCoachWindow:
         root.minsize(BREAK_WINDOW_MIN_WIDTH, BREAK_WINDOW_MIN_HEIGHT)
         root.resizable(True, True)
         root.attributes("-topmost", True)
-        root.configure(bg="#F8FAFC")
+        root.configure(bg=CANVAS)
 
-        style = ttk.Style(root)
-        style.configure("Horizontal.TProgressbar", thickness=8)
+        configure_ttk_style(root)
 
-        container = tk.Frame(root, bg="#F8FAFC", padx=24, pady=22)
+        container = tk.Frame(root, bg=CANVAS, padx=24, pady=22)
         container.pack(fill="both", expand=True)
 
         title_var = tk.StringVar(value="Time for a neck reset")
@@ -143,80 +154,95 @@ class BreakCoachWindow:
 
         tk.Label(
             container,
-            textvariable=title_var,
-            font=("Microsoft YaHei UI", 18, "bold"),
-            bg="#F8FAFC",
-            fg="#0F172A",
+            text="MICRO BREAK",
+            font=("Segoe UI", 9, "bold"),
+            bg=CANVAS,
+            fg=ACTIVE,
         ).pack(anchor="w")
         tk.Label(
             container,
+            textvariable=title_var,
+            font=("Segoe UI", 20, "bold"),
+            bg=CANVAS,
+            fg=TEXT,
+        ).pack(anchor="w", pady=(5, 0))
+        tk.Label(
+            container,
             textvariable=helper_var,
-            font=("Microsoft YaHei UI", 10),
-            bg="#F8FAFC",
-            fg="#475569",
+            font=("Segoe UI", 10),
+            bg=CANVAS,
+            fg=TEXT_MUTED,
             wraplength=520,
             justify="left",
         ).pack(anchor="w", pady=(6, 14))
 
-        timer_frame = tk.Frame(container, bg="#F8FAFC")
+        timer_frame = tk.Frame(container, bg=CANVAS)
         timer_frame.pack(fill="x")
         tk.Label(
             timer_frame,
             textvariable=timer_var,
-            font=("Microsoft YaHei UI", 52, "bold"),
-            bg="#F8FAFC",
-            fg="#2563EB",
+            font=("Segoe UI", 52, "bold"),
+            bg=CANVAS,
+            fg=TEXT,
         ).pack(anchor="center")
         tk.Label(
             timer_frame,
             text="seconds remaining",
-            font=("Microsoft YaHei UI", 10),
-            bg="#F8FAFC",
-            fg="#475569",
+            font=("Segoe UI", 10),
+            bg=CANVAS,
+            fg=TEXT_MUTED,
         ).pack(anchor="center", pady=(0, 6))
         tk.Label(
             timer_frame,
             textvariable=step_status_var,
-            font=("Microsoft YaHei UI", 11, "bold"),
-            bg="#F8FAFC",
-            fg="#0F172A",
+            font=("Segoe UI", 10, "bold"),
+            bg=CANVAS,
+            fg=TEXT_BODY,
         ).pack(anchor="center")
         progress = ttk.Progressbar(
             timer_frame,
             maximum=max(1, initial_payload.duration_seconds),
             variable=progress_var,
             mode="determinate",
+            style="NG.Horizontal.TProgressbar",
         )
         progress.pack(fill="x", pady=(10, 14))
 
-        steps_frame = tk.Frame(container, bg="#F8FAFC")
+        steps_frame = tk.Frame(container, bg=CANVAS)
         steps_frame.pack(fill="both", expand=True)
         step_cards: list[tuple[tk.Frame, tk.Label, tk.Label]] = []
         for step in visible_steps:
-            card = tk.Frame(steps_frame, bg="#E2E8F0", padx=14, pady=12)
-            card.pack(fill="x", pady=(0, 10))
+            card = tk.Frame(
+                steps_frame,
+                bg=SURFACE,
+                padx=14,
+                pady=12,
+                highlightthickness=1,
+                highlightbackground=BORDER,
+            )
+            card.pack(fill="x", pady=(0, 8))
             number = tk.Label(
                 card,
                 text="1",
-                font=("Microsoft YaHei UI", 12, "bold"),
+                font=("Segoe UI", 10, "bold"),
                 width=3,
-                bg="#CBD5E1",
-                fg="#0F172A",
+                bg=SURFACE_ACTIVE,
+                fg=TEXT_MUTED,
             )
             number.pack(side="left", anchor="n")
             label = tk.Label(
                 card,
                 text=step,
-                font=("Microsoft YaHei UI", 11),
+                font=("Segoe UI", 11),
                 wraplength=460,
                 justify="left",
-                bg="#E2E8F0",
-                fg="#0F172A",
+                bg=SURFACE,
+                fg=TEXT_BODY,
             )
             label.pack(side="left", fill="x", expand=True, padx=(12, 0), anchor="w")
             step_cards.append((card, number, label))
 
-        buttons = tk.Frame(container, bg="#F8FAFC")
+        buttons = tk.Frame(container, bg=CANVAS)
         buttons.pack(fill="x", pady=(8, 0))
 
         def close_window() -> None:
@@ -235,8 +261,9 @@ class BreakCoachWindow:
             buttons,
             text=f"Snooze {initial_payload.snooze_minutes} min",
             command=snooze,
+            style="NG.Secondary.TButton",
         ).pack(side="left")
-        ttk.Button(buttons, text="Dismiss", command=dismiss).pack(side="right")
+        ttk.Button(buttons, text="Dismiss", command=dismiss, style="NG.Primary.TButton").pack(side="right")
 
         auto_started = {"value": False}
 
@@ -266,13 +293,13 @@ class BreakCoachWindow:
             step_status_var.set(f"Step {active_index + 1} of {max(1, len(payload.steps))}")
             for index, (card, number, label) in enumerate(step_cards):
                 if index == active_index:
-                    card.configure(bg="#DCFCE7")
-                    number.configure(text=str(index + 1), bg="#16A34A", fg="#F8FAFC")
-                    label.configure(bg="#DCFCE7", fg="#14532D", font=("Microsoft YaHei UI", 11, "bold"))
+                    card.configure(bg=ACTIVE_SOFT, highlightbackground=ACTIVE)
+                    number.configure(text=str(index + 1), bg=ACTIVE, fg=CANVAS)
+                    label.configure(bg=ACTIVE_SOFT, fg=TEXT, font=("Segoe UI", 11, "bold"))
                 else:
-                    card.configure(bg="#E2E8F0")
-                    number.configure(text=str(index + 1), bg="#CBD5E1", fg="#0F172A")
-                    label.configure(bg="#E2E8F0", fg="#0F172A", font=("Microsoft YaHei UI", 11))
+                    card.configure(bg=SURFACE, highlightbackground=BORDER)
+                    number.configure(text=str(index + 1), bg=SURFACE_ACTIVE, fg=TEXT_MUTED)
+                    label.configure(bg=SURFACE, fg=TEXT_BODY, font=("Segoe UI", 11))
 
         def drain_updates() -> None:
             while True:
