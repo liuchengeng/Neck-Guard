@@ -25,6 +25,7 @@
 | Virtual environment | `.venv/`, `venv/` | Ignore |
 | Python caches | `__pycache__/`, `*.pyc` | Ignore |
 | Packaging outputs | `build/`, `dist/`, `*.spec` | Ignore unless explicitly promoted |
+| Desktop release | `Desktop\NeckGuard\`, `Desktop\NeckGuard.lnk` | Externally managed by `build_windows.ps1`; do not commit |
 | Tool caches and coverage output | `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `.coverage`, `coverage/`, `htmlcov/` | Ignore |
 | Local scratch | `.tmp/`, `scratch/`, `artifacts/`, `*.tmp` | Ignore |
 | Logs | `logs/`, `*.log` | Ignore |

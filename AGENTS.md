@@ -36,5 +36,7 @@ NeckGuard is a local Windows desktop tray application for dual-camera shoulder a
 - Run packaging validation after model or build changes:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
+powershell -ExecutionPolicy Bypass -File .\build_windows.ps1 -SkipDesktopPublish
 ```
+
+- When a task delivers a new user-facing version, commit the validated project state, run `build_windows.ps1` without `-SkipDesktopPublish`, and verify that `Desktop\NeckGuard\release.txt` names the current commit and `Desktop\NeckGuard\NeckGuard.exe` starts successfully. The script owns the managed desktop package, keeps `Desktop\NeckGuard.lnk` pointed at it, and updates the Windows startup entry when auto-start is already enabled. Use `-SkipDesktopPublish` only for packaging checks that are not releases.

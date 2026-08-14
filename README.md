@@ -129,11 +129,15 @@ Windows packaging script:
 powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
 ```
 
-Output directory:
+The command creates the reproducible build under the repository and publishes the current committed version to the Windows desktop:
 
 ```text
 dist/NeckGuard/
+Desktop/NeckGuard/
+Desktop/NeckGuard.lnk
 ```
+
+`Desktop/NeckGuard/release.txt` records the Git revision used for the package. Desktop publication requires a clean worktree and refreshes the Windows startup path when auto-start is enabled. For a packaging-only check that must not replace the desktop version, add `-SkipDesktopPublish`.
 
 ## Usage
 
@@ -184,7 +188,7 @@ Compile validation after Python changes:
 Packaging validation after model or build changes:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
+powershell -ExecutionPolicy Bypass -File .\build_windows.ps1 -SkipDesktopPublish
 ```
 
 Full runtime validation needs a Windows desktop session and two cameras.

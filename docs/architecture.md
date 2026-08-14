@@ -52,7 +52,7 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 - The posture baseline is in process memory only. Restarting the app or moving cameras requires recalibration. Temporary absence from the camera view does not clear the baseline.
 - Break reminder countdown state is in process memory only. Restarting the app resets the next break timer.
 - Changing the side camera visible side clears the in-memory baseline and requires recalibration. The default `auto` mode selects the side-view landmarks from per-frame geometry.
-- PyInstaller output is generated under `build/`, `dist/`, and `NeckGuard.spec`.
+- PyInstaller output is generated under `build/`, `dist/`, and `NeckGuard.spec`. A completed user-facing version is then copied to the managed `Desktop\NeckGuard\` folder, stamped with its Git revision in `release.txt`, and exposed through `Desktop\NeckGuard.lnk`. When auto-start is enabled, publication also updates the existing Windows startup entry to the desktop executable.
 
 ## External Dependencies
 
@@ -77,7 +77,7 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 - Packaging validation after model or build changes:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
+powershell -ExecutionPolicy Bypass -File .\build_windows.ps1 -SkipDesktopPublish
 ```
 
 Full runtime validation requires a Windows desktop session and two cameras.
