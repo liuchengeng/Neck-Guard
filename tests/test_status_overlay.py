@@ -6,10 +6,12 @@ from runtime.monitoring_session import BREAK_STEPS, SessionSnapshot
 from runtime.status_overlay import (
     BADGE_MARGIN_X,
     BADGE_SIZE,
+    DEFAULT_DPI,
     HIT_TEST_ALPHA,
     OverlayStatus,
     STATUS_COLORS,
     TOPMOST_REFRESH_SECONDS,
+    badge_metrics_for_dpi,
     render_status_badge,
     status_from_snapshot,
 )
@@ -47,6 +49,18 @@ class StatusOverlayTests(unittest.TestCase):
         self.assertGreaterEqual(BADGE_SIZE, 80)
         self.assertLessEqual(BADGE_SIZE, 96)
         self.assertGreaterEqual(BADGE_MARGIN_X, 16)
+
+    def test_status_badge_scales_window_and_hit_area_with_dpi(self) -> None:
+        self.assertEqual(badge_metrics_for_dpi(DEFAULT_DPI), (96, 28, 160))
+        self.assertEqual(badge_metrics_for_dpi(120), (120, 35, 200))
+        self.assertEqual(badge_metrics_for_dpi(144), (144, 42, 240))
+        self.assertEqual(badge_metrics_for_dpi(168), (168, 49, 280))
+
+        badge = render_status_badge(
+            OverlayStatus("stable", STATUS_COLORS["stable"], "OK", "stable"),
+            size=144,
+        )
+        self.assertEqual(badge.size, (144, 144))
 
     def test_status_badge_refreshes_topmost_layer(self) -> None:
         self.assertGreater(TOPMOST_REFRESH_SECONDS, 0.0)

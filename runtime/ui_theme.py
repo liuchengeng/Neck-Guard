@@ -66,7 +66,7 @@ def configure_ttk_style(root: object) -> ttk.Style:
         "NG.Caption.TLabel",
         background=CANVAS,
         foreground=TEXT_MUTED,
-        font=(FONT_FAMILY, 9),
+        font=(FONT_FAMILY, 10),
     )
     style.configure(
         "NG.TCheckbutton",
@@ -153,6 +153,21 @@ def configure_ttk_style(root: object) -> ttk.Style:
         lightcolor=ACTIVE,
         darkcolor=ACTIVE,
         thickness=6,
+    )
+    style.configure(
+        "NG.Vertical.TScrollbar",
+        background=SURFACE_ACTIVE,
+        troughcolor=CANVAS,
+        bordercolor=CANVAS,
+        lightcolor=SURFACE_ACTIVE,
+        darkcolor=SURFACE_ACTIVE,
+        arrowcolor=TEXT_MUTED,
+        width=12,
+    )
+    style.map(
+        "NG.Vertical.TScrollbar",
+        background=[("active", BORDER_STRONG), ("pressed", BORDER_STRONG)],
+        arrowcolor=[("active", TEXT)],
     )
     return style
 

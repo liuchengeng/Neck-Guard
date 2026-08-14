@@ -11,9 +11,8 @@ from runtime.app_controller import AppController
 from runtime.preview_renderer import CALIBRATION_BUTTON_BOUNDS
 from runtime.settings_window import (
     SETTINGS_WINDOW_HEIGHT,
-    SETTINGS_WINDOW_MIN_HEIGHT,
-    SETTINGS_WINDOW_MIN_WIDTH,
     SETTINGS_WINDOW_WIDTH,
+    settings_window_dimensions,
 )
 from runtime.tray_controller import MAX_TRAY_TITLE_LENGTH, TrayController
 from utils.settings_store import AppSettings
@@ -149,10 +148,12 @@ class AppControllerSettingsTests(unittest.TestCase):
         self.assertEqual(controller.session.break_start_notify_values, [False])
 
     def test_settings_window_reserves_space_for_all_sections_and_actions(self) -> None:
-        self.assertGreaterEqual(SETTINGS_WINDOW_MIN_WIDTH, 540)
-        self.assertGreaterEqual(SETTINGS_WINDOW_MIN_HEIGHT, 760)
-        self.assertGreaterEqual(SETTINGS_WINDOW_WIDTH, SETTINGS_WINDOW_MIN_WIDTH)
-        self.assertGreaterEqual(SETTINGS_WINDOW_HEIGHT, SETTINGS_WINDOW_MIN_HEIGHT)
+        self.assertEqual(
+            settings_window_dimensions(400, 600, 1920, 1080),
+            (SETTINGS_WINDOW_WIDTH, SETTINGS_WINDOW_HEIGHT),
+        )
+        self.assertEqual(settings_window_dimensions(741, 979, 2560, 1440), (741, 979))
+        self.assertEqual(settings_window_dimensions(741, 979, 1366, 768), (741, 688))
 
 
 def make_snapshot(**overrides: object) -> SessionSnapshot:

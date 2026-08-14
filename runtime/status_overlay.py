@@ -35,6 +35,7 @@ BADGE_SIZE = 96
 BADGE_MARGIN_X = 28
 BADGE_MARGIN_Y = 160
 BADGE_RENDER_SCALE = 4
+DEFAULT_DPI = 96
 HIT_TEST_ALPHA = 1
 TOPMOST_REFRESH_SECONDS = 0.5
 
@@ -58,10 +59,11 @@ class OverlayStatus:
 def render_status_badge(status: OverlayStatus, *, size: int = BADGE_SIZE) -> Image.Image:
     scale = BADGE_RENDER_SCALE
     canvas_size = size * scale
+    layout_scale = size / BADGE_SIZE
     image = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
 
     def px(value: float) -> int:
-        return int(round(value * scale))
+        return int(round(value * scale * layout_scale))
 
     def box(values: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
         return tuple(px(value) for value in values)
@@ -84,7 +86,7 @@ def render_status_badge(status: OverlayStatus, *, size: int = BADGE_SIZE) -> Ima
 
     label_size = 18 if len(status.label) <= 3 else 14
     label_font = pillow_font(px(label_size), bold=True)
-    detail_font = pillow_font(px(10))
+    detail_font = pillow_font(px(13))
     label = status.label.upper()
     detail = status.detail.upper()
     label_box = draw.textbbox((0, 0), label, font=label_font)
@@ -98,7 +100,7 @@ def render_status_badge(status: OverlayStatus, *, size: int = BADGE_SIZE) -> Ima
         fill=(*text_color, 255),
     )
     draw.text(
-        ((canvas_size - detail_width) / 2, px(63)),
+        ((canvas_size - detail_width) / 2, px(61)),
         detail,
         font=detail_font,
         fill=(*muted_color, 255),
@@ -106,6 +108,15 @@ def render_status_badge(status: OverlayStatus, *, size: int = BADGE_SIZE) -> Ima
 
     badge = image.resize((size, size), Image.Resampling.LANCZOS)
     return _add_hit_test_alpha(badge)
+
+
+def badge_metrics_for_dpi(dpi: int) -> tuple[int, int, int]:
+    scale = max(DEFAULT_DPI, dpi) / DEFAULT_DPI
+    return (
+        int(round(BADGE_SIZE * scale)),
+        int(round(BADGE_MARGIN_X * scale)),
+        int(round(BADGE_MARGIN_Y * scale)),
+    )
 
 
 def _add_hit_test_alpha(image: Image.Image) -> Image.Image:
@@ -182,6 +193,7 @@ class _Win32LayeredBadge:
         self._last_topmost_refresh = 0.0
         self._window_proc = WNDPROC(self._handle_message)
         self._class_name = f"NeckGuardStatusOverlay{os.getpid()}{threading.get_ident()}"
+        self._badge_size = BADGE_SIZE
 
     def run(self) -> None:
         hinstance = kernel32.GetModuleHandleW(None)
@@ -189,8 +201,9 @@ class _Win32LayeredBadge:
 
         screen_width = user32.GetSystemMetrics(SM_CXSCREEN)
         screen_height = user32.GetSystemMetrics(SM_CYSCREEN)
-        x = max(0, screen_width - BADGE_SIZE - BADGE_MARGIN_X)
-        y = max(0, screen_height - BADGE_SIZE - BADGE_MARGIN_Y)
+        self._badge_size, margin_x, margin_y = badge_metrics_for_dpi(_system_dpi())
+        x = max(0, screen_width - self._badge_size - margin_x)
+        y = max(0, screen_height - self._badge_size - margin_y)
 
         hwnd = user32.CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -199,8 +212,8 @@ class _Win32LayeredBadge:
             WS_POPUP,
             x,
             y,
-            BADGE_SIZE,
-            BADGE_SIZE,
+            self._badge_size,
+            self._badge_size,
             None,
             None,
             hinstance,
@@ -217,8 +230,8 @@ class _Win32LayeredBadge:
             HWND_TOPMOST,
             x,
             y,
-            BADGE_SIZE,
-            BADGE_SIZE,
+            self._badge_size,
+            self._badge_size,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         )
         user32.SetTimer(hwnd, self.TIMER_ID, self.TIMER_MS, None)
@@ -297,7 +310,7 @@ class _Win32LayeredBadge:
             self._draw_status(latest_status)
 
     def _draw_status(self, status: OverlayStatus) -> None:
-        image = render_status_badge(status)
+        image = render_status_badge(status, size=self._badge_size)
         _update_layered_window(self._hwnd, image)
         self._keep_topmost()
 
@@ -434,6 +447,15 @@ def _loword_signed(value: int) -> int:
 def _hiword_signed(value: int) -> int:
     value = (value >> 16) & 0xFFFF
     return value - 0x10000 if value & 0x8000 else value
+
+
+def _system_dpi() -> int:
+    if os.name != "nt":
+        return DEFAULT_DPI
+    try:
+        return max(DEFAULT_DPI, int(user32.GetDpiForSystem()))
+    except (AttributeError, OSError):
+        return DEFAULT_DPI
 
 
 def status_from_snapshot(snapshot: "SessionSnapshot") -> OverlayStatus:

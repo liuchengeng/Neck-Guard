@@ -22,7 +22,6 @@ from runtime.ui_theme import (
     SURFACE_ELEVATED,
     TEXT,
     TEXT_BODY,
-    TEXT_DISABLED,
     TEXT_MUTED,
     WARNING,
     pillow_font,
@@ -187,7 +186,7 @@ class PreviewRenderer:
             draw.text((x1 + 14, y1 + 12), title, font=self._fonts["label"], fill=TEXT)
             title_width = self._text_size(draw, title, self._fonts["label"])[0]
             backend = stream.backend_name.upper() if stream.backend_name else "NO BACKEND"
-            draw.text((x1 + 24 + title_width, y1 + 13), backend, font=self._fonts["small"], fill=TEXT_DISABLED)
+            draw.text((x1 + 24 + title_width, y1 + 13), backend, font=self._fonts["small"], fill=TEXT_MUTED)
 
             status_text, status_fill = self._stream_status(
                 stream,

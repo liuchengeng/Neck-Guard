@@ -10,8 +10,9 @@ from utils.settings_store import AppSettings
 
 SETTINGS_WINDOW_WIDTH = 560
 SETTINGS_WINDOW_HEIGHT = 820
-SETTINGS_WINDOW_MIN_WIDTH = 540
-SETTINGS_WINDOW_MIN_HEIGHT = 760
+SETTINGS_WINDOW_SCREEN_MARGIN_X = 48
+SETTINGS_WINDOW_SCREEN_MARGIN_Y = 80
+SETTINGS_WINDOW_MIN_VISIBLE_HEIGHT = 620
 
 
 class SettingsWindow:
@@ -43,20 +44,55 @@ class SettingsWindow:
     def _run_window(self, settings: AppSettings) -> None:
         root = tk.Tk()
         root.title("NeckGuard Settings")
-        root.minsize(SETTINGS_WINDOW_MIN_WIDTH, SETTINGS_WINDOW_MIN_HEIGHT)
         root.resizable(True, True)
-        root.geometry(f"{SETTINGS_WINDOW_WIDTH}x{SETTINGS_WINDOW_HEIGHT}")
         root.configure(bg=CANVAS)
         configure_ttk_style(root)
 
-        container = ttk.Frame(root, padding=(24, 22), style="NG.TFrame")
-        container.pack(fill="both", expand=True)
+        footer = ttk.Frame(root, padding=(24, 14), style="NG.TFrame")
+        footer.pack(fill="x", side="bottom")
+        tk.Frame(root, bg=BORDER, height=1).pack(fill="x", side="bottom")
+
+        content_shell = ttk.Frame(root, style="NG.TFrame")
+        content_shell.pack(fill="both", expand=True)
+        content_canvas = tk.Canvas(
+            content_shell,
+            bg=CANVAS,
+            bd=0,
+            highlightthickness=0,
+            relief="flat",
+        )
+        scrollbar = ttk.Scrollbar(
+            content_shell,
+            orient="vertical",
+            command=content_canvas.yview,
+            style="NG.Vertical.TScrollbar",
+        )
+        scrollbar.pack(side="right", fill="y")
+        content_canvas.pack(side="left", fill="both", expand=True)
+        content_canvas.configure(yscrollcommand=scrollbar.set)
+
+        container = ttk.Frame(content_canvas, padding=(24, 22, 16, 22), style="NG.TFrame")
+        content_window = content_canvas.create_window((0, 0), window=container, anchor="nw")
+
+        def update_scroll_region(_event: object | None = None) -> None:
+            content_canvas.configure(scrollregion=content_canvas.bbox("all"))
+
+        def fit_content_width(event: tk.Event) -> None:
+            content_canvas.itemconfigure(content_window, width=event.width)
+
+        def scroll_content(event: tk.Event) -> None:
+            content_canvas.yview_scroll(int(-event.delta / 120), "units")
+
+        container.bind("<Configure>", update_scroll_region)
+        content_canvas.bind("<Configure>", fit_content_width)
+        root.bind("<MouseWheel>", scroll_content)
 
         ttk.Label(container, text="Settings", style="NG.Title.TLabel").pack(anchor="w")
         ttk.Label(
             container,
             text="Tune monitoring and break behavior. Changes apply as soon as you save.",
             style="NG.Caption.TLabel",
+            wraplength=480,
         ).pack(anchor="w", pady=(4, 20))
 
         ttk.Label(container, text="GENERAL", style="NG.Section.TLabel").pack(anchor="w")
@@ -91,6 +127,7 @@ class SettingsWindow:
             container,
             text="Allowed range: 1.0 - 10.0. One decimal place is supported. Changes apply immediately.",
             style="NG.Caption.TLabel",
+            wraplength=480,
         )
         helper.pack(anchor="w", pady=(8, 18))
 
@@ -129,6 +166,7 @@ class SettingsWindow:
             container,
             text="Changing the visible side clears the current baseline and requires recalibration.",
             style="NG.Caption.TLabel",
+            wraplength=480,
         ).pack(anchor="w", pady=(8, 16))
 
         defaults = AppSettings()
@@ -146,39 +184,37 @@ class SettingsWindow:
             style="NG.TCheckbutton",
         ).pack(anchor="w", pady=(8, 8))
 
-        break_grid = ttk.Frame(container, style="NG.TFrame")
-        break_grid.pack(anchor="w", fill="x")
-        ttk.Label(break_grid, text="Interval (minutes)", style="NG.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(break_grid, text="Duration (seconds)", style="NG.TLabel").grid(row=0, column=1, sticky="w", padx=(16, 0))
-        ttk.Label(break_grid, text="Snooze (minutes)", style="NG.TLabel").grid(row=0, column=2, sticky="w", padx=(16, 0))
-
         interval_var = tk.StringVar(value=str(settings.break_interval_minutes))
         duration_var = tk.StringVar(value=str(settings.break_duration_seconds))
         snooze_var = tk.StringVar(value=str(settings.break_snooze_minutes))
-        ttk.Entry(break_grid, textvariable=interval_var, width=13, style="NG.TEntry").grid(row=1, column=0, sticky="w", pady=(4, 0))
-        ttk.Entry(break_grid, textvariable=duration_var, width=13, style="NG.TEntry").grid(
-            row=1,
-            column=1,
-            sticky="w",
-            padx=(16, 0),
-            pady=(4, 0),
+        break_grid = ttk.Frame(container, style="NG.TFrame")
+        break_grid.pack(anchor="w", fill="x")
+        break_grid.columnconfigure(1, weight=1)
+        break_fields = (
+            ("Interval (minutes)", interval_var),
+            ("Duration (seconds)", duration_var),
+            ("Snooze (minutes)", snooze_var),
         )
-        ttk.Entry(break_grid, textvariable=snooze_var, width=13, style="NG.TEntry").grid(
-            row=1,
-            column=2,
-            sticky="w",
-            padx=(16, 0),
-            pady=(4, 0),
-        )
+        for row, (label, variable) in enumerate(break_fields):
+            ttk.Label(break_grid, text=label, style="NG.TLabel").grid(
+                row=row,
+                column=0,
+                sticky="w",
+                pady=(0 if row == 0 else 8, 0),
+            )
+            ttk.Entry(break_grid, textvariable=variable, width=13, style="NG.TEntry").grid(
+                row=row,
+                column=1,
+                sticky="e",
+                padx=(18, 0),
+                pady=(0 if row == 0 else 8, 0),
+            )
         ttk.Label(
             container,
             text="Break reminders pause with monitoring and do not require recalibration.",
             style="NG.Caption.TLabel",
+            wraplength=480,
         ).pack(anchor="w", pady=(8, 18))
-
-        tk.Frame(container, bg=BORDER, height=1).pack(fill="x", pady=(0, 18))
-        buttons = ttk.Frame(container, style="NG.TFrame")
-        buttons.pack(fill="x", side="bottom")
 
         def reset_default() -> None:
             auto_start_var.set(defaults.auto_start)
@@ -267,9 +303,42 @@ class SettingsWindow:
                 return None
             return value
 
-        ttk.Button(buttons, text="Restore defaults", command=reset_default, style="NG.Secondary.TButton").pack(side="left")
-        ttk.Button(buttons, text="Save settings", command=save, style="NG.Primary.TButton").pack(side="right")
-        ttk.Button(buttons, text="Cancel", command=close_window, style="NG.Secondary.TButton").pack(side="right", padx=(0, 10))
+        ttk.Button(footer, text="Restore defaults", command=reset_default, style="NG.Secondary.TButton").pack(side="left")
+        ttk.Button(footer, text="Save settings", command=save, style="NG.Primary.TButton").pack(side="right")
+        ttk.Button(footer, text="Cancel", command=close_window, style="NG.Secondary.TButton").pack(side="right", padx=(0, 10))
 
         root.protocol("WM_DELETE_WINDOW", close_window)
+        _show_settings_window(root)
         root.mainloop()
+
+
+def settings_window_dimensions(
+    requested_width: int,
+    requested_height: int,
+    screen_width: int,
+    screen_height: int,
+) -> tuple[int, int]:
+    available_width = max(320, screen_width - SETTINGS_WINDOW_SCREEN_MARGIN_X)
+    available_height = max(SETTINGS_WINDOW_MIN_VISIBLE_HEIGHT, screen_height - SETTINGS_WINDOW_SCREEN_MARGIN_Y)
+    return (
+        min(max(SETTINGS_WINDOW_WIDTH, requested_width), available_width),
+        min(max(SETTINGS_WINDOW_HEIGHT, requested_height), available_height),
+    )
+
+
+def _show_settings_window(root: tk.Tk) -> None:
+    root.update_idletasks()
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
+    requested_width = root.winfo_reqwidth()
+    requested_height = root.winfo_reqheight()
+    width, height = settings_window_dimensions(
+        requested_width,
+        requested_height,
+        screen_width,
+        screen_height,
+    )
+    root.minsize(min(width, requested_width), min(height, SETTINGS_WINDOW_MIN_VISIBLE_HEIGHT))
+    x = max(0, (screen_width - width) // 2)
+    y = max(0, (screen_height - height) // 2)
+    root.geometry(f"{width}x{height}+{x}+{y}")
