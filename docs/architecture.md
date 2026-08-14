@@ -20,7 +20,7 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 - `runtime/settings_window.py`: Tkinter settings window for startup launch, alert timing, sensitivity, side camera visible side, and break reminders.
 - `runtime/guidance.py`: posture guidance templates and hint construction.
 - `camera/capture.py`: OpenCV camera opening, backend fallback, capture configuration, and frame reads.
-- `vision/posture_monitor.py`: MediaPipe Pose and Face analysis, model acquisition, landmark extraction, smoothing, metric computation, and overlay drawing.
+- `vision/posture_monitor.py`: MediaPipe Pose and Face analysis, model acquisition, landmark extraction, smoothing, calibration setup quality checks, metric computation, and overlay drawing.
 - `utils/`: app paths, settings persistence, logging, single-instance guard, Windows startup integration, and DPI awareness.
 
 ## Control Flow
@@ -29,23 +29,24 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 2. `AppController` configures DPI, logging, settings, startup state, session, tray, preview thread, desktop status overlay, break coach popup, sync thread, hotkey, and settings window. The preview is opened by default on each app start.
 3. `MonitoringSession.start()` starts capture and analysis workers for front and side streams, then starts the control loop.
 4. Capture workers read frames through `CameraCapture`.
-5. Analysis workers process new frames through `PostureAnalyzer`.
-6. The control loop waits for both streams, handles arming and calibration, stores an in-memory `PostureBaseline`, updates fixed-interval break reminders, evaluates sensitivity-scaled deviations, selects guidance, records metrics diagnostics, and queues notification events.
-7. The app sync thread updates the tray, desktop status overlay, break coach popup, and dispatches notifications.
-8. The desktop status overlay stays topmost as a draggable status badge, shows without taking focus, periodically refreshes its topmost layer for desktop and borderless-window apps, and maps session state to gray, blue, green, yellow, or red.
-9. When a micro break is due, the break coach popup opens automatically, starts the break countdown without a second system notification, highlights the current action, and closes after the break is snoozed, completed, or no longer active.
-10. Double-clicking the tray icon invokes the default `Open Preview` action without hiding an already visible preview.
-11. Clicking the preview header button or pressing `C` in the focused preview window requests calibration.
-12. The preview thread renders annotated frames and guidance through OpenCV.
+5. Analysis workers process new frames through `PostureAnalyzer`, including required landmark checks and calibration setup quality checks for camera angle, framing, and upright pose.
+6. The control loop waits for both streams, handles arming and calibration only after both analyses are calibration-ready, stores an in-memory `PostureBaseline`, updates fixed-interval break reminders, evaluates sensitivity-scaled deviations, selects guidance, records metrics diagnostics, and queues notification events.
+7. During active monitoring, temporary landmark loss pauses posture evaluation and keeps the in-memory baseline so monitoring can resume when the user returns to both camera views.
+8. The app sync thread updates the tray, desktop status overlay, break coach popup, and dispatches notifications.
+9. The desktop status overlay stays topmost as a draggable status badge, shows without taking focus, periodically refreshes its topmost layer for desktop and borderless-window apps, and maps session state to gray, blue, green, yellow, or red.
+10. When a micro break is due, the break coach popup opens automatically, starts the break countdown without a second system notification, highlights the current action, and closes after the break is snoozed, completed, or no longer active.
+11. Double-clicking the tray icon invokes the default `Open Preview` action without hiding an already visible preview.
+12. Clicking the preview header button or pressing `C` in the focused preview window requests calibration.
+13. The preview thread renders annotated frames and guidance through OpenCV.
 
 ## State And Data Flow
 
 - User settings are stored at `%APPDATA%\NeckGuard\settings.json`.
 - Logs are written under `%LOCALAPPDATA%\NeckGuard\logs`.
-- Metrics diagnostics are appended to `%LOCALAPPDATA%\NeckGuard\logs\metrics.jsonl` and contain numeric metrics, deviations, break reminder events, settings changes, and calibration outcomes only.
+- Metrics diagnostics are appended to `%LOCALAPPDATA%\NeckGuard\logs\metrics.jsonl` and contain numeric metrics, deviations, calibration quality results, break reminder events, settings changes, and calibration outcomes only.
 - Downloaded or copied model cache is stored under `%LOCALAPPDATA%\NeckGuard\models`.
 - Bundled MediaPipe model assets live in `utils/config/`.
-- The posture baseline is in process memory only. Restarting the app requires recalibration.
+- The posture baseline is in process memory only. Restarting the app or moving cameras requires recalibration. Temporary absence from the camera view does not clear the baseline.
 - Break reminder countdown state is in process memory only. Restarting the app resets the next break timer.
 - Changing the side camera visible side clears the in-memory baseline and requires recalibration. The default `auto` mode selects the side-view landmarks from per-frame geometry.
 - PyInstaller output is generated under `build/`, `dist/`, and `NeckGuard.spec`.

@@ -4,7 +4,7 @@ import logging
 import math
 import shutil
 import time
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Literal, Optional
 from urllib.error import URLError
@@ -89,6 +89,24 @@ class PostureBaseline:
 
 
 @dataclass(frozen=True)
+class CalibrationQuality:
+    passed: bool
+    score: float
+    issues: tuple[str, ...] = ()
+    guidance: tuple[str, ...] = ()
+
+    @property
+    def summary(self) -> str:
+        if self.passed:
+            return "Ready for calibration"
+        if self.guidance:
+            return self.guidance[0]
+        if self.issues:
+            return self.issues[0]
+        return "Camera setup needs adjustment"
+
+
+@dataclass(frozen=True)
 class AlertState:
     metric_key: str
     message: str
@@ -109,6 +127,9 @@ class FrameAnalysis:
     calibration_ready: bool
     metrics: FrontMetrics | SideMetrics | None
     message: str
+    calibration_quality: CalibrationQuality = field(
+        default_factory=lambda: CalibrationQuality(True, 100.0)
+    )
 
 
 class PostureAnalyzer:
@@ -239,11 +260,11 @@ class PostureAnalyzer:
         missing_optional_points = tuple(
             name for name in optional_points if name not in smoothed_points
         )
-        calibration_ready = not missing_required_points
+        landmarks_ready = not missing_required_points
         readiness_reason = self._readiness_reason(
             missing_required_points,
             missing_optional_points,
-            calibration_ready,
+            landmarks_ready,
         )
 
         landmarks = ViewLandmarks(
@@ -251,10 +272,22 @@ class PostureAnalyzer:
             points=smoothed_points,
             missing_points=missing_required_points,
         )
-        metrics = self._compute_metrics(landmarks, active_side) if calibration_ready else None
-        if calibration_ready and metrics is None:
+        metrics = self._compute_metrics(landmarks, active_side) if landmarks_ready else None
+        calibration_quality = self._calibration_quality(
+            frame_shape=frame.shape,
+            points=smoothed_points,
+            visible_side=active_side,
+            required_points=required_points,
+            missing_required_points=missing_required_points,
+            metrics=metrics,
+        )
+        calibration_ready = landmarks_ready and metrics is not None and calibration_quality.passed
+        if landmarks_ready and metrics is None:
             readiness_reason = "Geometry unavailable"
             message = "Metrics unavailable"
+        elif landmarks_ready and not calibration_quality.passed:
+            readiness_reason = calibration_quality.summary
+            message = readiness_reason
         elif calibration_ready:
             message = ""
         else:
@@ -272,6 +305,7 @@ class PostureAnalyzer:
             calibration_ready=calibration_ready,
             metrics=metrics,
             message=message,
+            calibration_quality=calibration_quality,
         )
 
     def draw(self, frame: np.ndarray, analysis: FrameAnalysis) -> np.ndarray:
@@ -532,6 +566,193 @@ class PostureAnalyzer:
                 neck_height / face_height if face_height >= 1.0 else None
             ),
         )
+
+    def _calibration_quality(
+        self,
+        *,
+        frame_shape: tuple[int, int, int],
+        points: dict[str, LandmarkPoint],
+        visible_side: VisibleSide | None,
+        required_points: tuple[str, ...],
+        missing_required_points: tuple[str, ...],
+        metrics: FrontMetrics | SideMetrics | None,
+    ) -> CalibrationQuality:
+        if missing_required_points:
+            labels = tuple(
+                self._DRAW_LABELS.get(name, name) for name in missing_required_points[:3]
+            )
+            return CalibrationQuality(
+                passed=False,
+                score=0.0,
+                issues=(f"Missing required points: {', '.join(labels)}",),
+                guidance=("Move into view until all required landmarks are visible.",),
+            )
+        if metrics is None:
+            return CalibrationQuality(
+                passed=False,
+                score=0.0,
+                issues=("Geometry unavailable",),
+                guidance=("Adjust the camera until head, chin, and shoulders form a clear view.",),
+            )
+
+        issues: list[str] = []
+        guidance: list[str] = []
+        score = 100.0
+        score -= self._append_frame_quality_issues(
+            frame_shape=frame_shape,
+            points=points,
+            point_names=required_points,
+            issues=issues,
+            guidance=guidance,
+        )
+
+        if self.role == "front" and isinstance(metrics, FrontMetrics):
+            score -= self._append_front_quality_issues(points, metrics, issues, guidance, frame_shape)
+        elif self.role == "side" and isinstance(metrics, SideMetrics):
+            score -= self._append_side_quality_issues(
+                points,
+                metrics,
+                visible_side,
+                issues,
+                guidance,
+            )
+
+        return CalibrationQuality(
+            passed=not issues,
+            score=max(0.0, score),
+            issues=tuple(dict.fromkeys(issues)),
+            guidance=tuple(dict.fromkeys(guidance)),
+        )
+
+    def _append_frame_quality_issues(
+        self,
+        *,
+        frame_shape: tuple[int, int, int],
+        points: dict[str, LandmarkPoint],
+        point_names: tuple[str, ...],
+        issues: list[str],
+        guidance: list[str],
+    ) -> float:
+        frame_height, frame_width = frame_shape[:2]
+        margin = min(frame_width, frame_height) * 0.04
+        edge_points = [
+            name
+            for name in point_names
+            if (
+                (point := points.get(name)) is not None
+                and (
+                    point.x <= margin
+                    or point.x >= frame_width - margin
+                    or point.y <= margin
+                    or point.y >= frame_height - margin
+                )
+            )
+        ]
+        if edge_points:
+            issues.append("Required landmarks are too close to the frame edge")
+            guidance.append("Move the camera back or recenter yourself before calibration.")
+            return 25.0
+        return 0.0
+
+    def _append_front_quality_issues(
+        self,
+        points: dict[str, LandmarkPoint],
+        metrics: FrontMetrics,
+        issues: list[str],
+        guidance: list[str],
+        frame_shape: tuple[int, int, int],
+    ) -> float:
+        frame_width = frame_shape[1]
+        left_eye = points["left_eye_outer"]
+        right_eye = points["right_eye_outer"]
+        left_shoulder = points["left_shoulder"]
+        right_shoulder = points["right_shoulder"]
+        chin = points["chin_center"]
+        shoulder_mid = self._midpoint(left_shoulder, right_shoulder)
+        shoulder_width = max(abs(left_shoulder.x - right_shoulder.x), 1.0)
+        eye_width = abs(left_eye.x - right_eye.x)
+        score_penalty = 0.0
+
+        shoulder_frame_ratio = shoulder_width / max(frame_width, 1)
+        if shoulder_frame_ratio < 0.18:
+            issues.append("Front view subject is too small")
+            guidance.append("Move closer to the front camera or lower the camera resolution crop.")
+            score_penalty += 20.0
+        elif shoulder_frame_ratio > 0.88:
+            issues.append("Front view subject is too close")
+            guidance.append("Move the front camera back until both shoulders have room around them.")
+            score_penalty += 20.0
+
+        if eye_width / shoulder_width < 0.12:
+            issues.append("Front view looks too side-on")
+            guidance.append("Use the built-in camera as Front View and face it directly.")
+            score_penalty += 35.0
+
+        if abs(chin.x - shoulder_mid.x) / shoulder_width > 0.38:
+            issues.append("Front view is not centered")
+            guidance.append("Center your head over the shoulder midpoint before calibration.")
+            score_penalty += 20.0
+
+        if metrics.head_tilt_deg is not None and abs(metrics.head_tilt_deg) > 12.0:
+            issues.append("Head is tilted during calibration")
+            guidance.append("Level your eyes before starting calibration.")
+            score_penalty += 15.0
+
+        if metrics.shoulder_slope_deg is not None and abs(metrics.shoulder_slope_deg) > 12.0:
+            issues.append("Shoulders are tilted during calibration")
+            guidance.append("Relax and level your shoulders before calibration.")
+            score_penalty += 15.0
+
+        return score_penalty
+
+    def _append_side_quality_issues(
+        self,
+        points: dict[str, LandmarkPoint],
+        metrics: SideMetrics,
+        visible_side: VisibleSide | None,
+        issues: list[str],
+        guidance: list[str],
+    ) -> float:
+        if visible_side is None:
+            issues.append("Side view has no visible side")
+            guidance.append("Rotate the side camera until one ear and shoulder are visible.")
+            return 50.0
+
+        eye = points[f"{visible_side}_eye_outer"]
+        ear = points[f"{visible_side}_ear"]
+        shoulder = points[f"{visible_side}_shoulder"]
+        chin = points["chin_center"]
+        neck_height = max(abs(ear.y - shoulder.y), 1.0)
+        face_height = max(abs(chin.y - eye.y), 1.0)
+        neck_horizontal_ratio = abs(ear.x - shoulder.x) / neck_height
+        score_penalty = 0.0
+
+        cva = metrics.craniovertebral_angle_deg
+        if cva is None or cva < 20.0 or cva > 85.0:
+            issues.append("Side view angle is unreliable")
+            guidance.append("Rotate the side camera to a true side view of your ear, chin, and shoulder.")
+            score_penalty += 35.0
+
+        if neck_horizontal_ratio < 0.12:
+            issues.append("Side view looks too front-facing")
+            guidance.append("Move the side camera closer to 90 degrees from the front camera.")
+            score_penalty += 35.0
+
+        if metrics.chin_forward_ratio is not None and metrics.chin_forward_ratio < 0.25:
+            issues.append("Side view face-to-shoulder geometry is too compressed")
+            guidance.append("Move the side camera so the chin sits clearly in front of the shoulder.")
+            score_penalty += 25.0
+
+        opposite_side = "right" if visible_side == "left" else "left"
+        opposite_eye = points.get(f"{opposite_side}_eye_outer")
+        if opposite_eye is not None:
+            eye_span_ratio = abs(opposite_eye.x - eye.x) / face_height
+            if eye_span_ratio > 0.85:
+                issues.append("Side view shows too much of the front face")
+                guidance.append("Rotate the side camera until one side of the face dominates.")
+                score_penalty += 25.0
+
+        return score_penalty
 
     def _draw_front_helpers(
         self,

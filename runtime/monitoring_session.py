@@ -1037,21 +1037,26 @@ class MonitoringSession:
         now: float,
         analyses: dict[CameraRole, FrameAnalysis | None],
     ) -> None:
-        if not self._required_views_tracked(analyses) or self._baseline is None:
+        if self._baseline is None:
+            self._mode = "awaiting_calibration"
+            self._status_message = "Calibrate an upright posture before monitoring."
+            self._set_guidance(None, None, "normal")
+            return
+
+        if not self._required_views_tracked(analyses):
             if self._tracking_lost_since is None:
                 self._tracking_lost_since = now
-                self._status_message = "Landmarks are temporarily unstable. Reacquiring."
-                self._set_guidance(None, None, "normal")
-            elif now - self._tracking_lost_since >= TRACKING_LOST_TIMEOUT_SECONDS:
-                self._clear_runtime_state()
-                self._mode = "awaiting_calibration"
-                self._status_message = "Landmarks were lost. Please recalibrate."
-                self._queue_notification(
-                    "NeckGuard",
-                    "Landmarks were lost. Recalibrate after both views recover.",
-                    "warning",
-                    False,
+                self._current_alert_message = None
+                self._current_alert_until = 0.0
+
+            if now - self._tracking_lost_since >= TRACKING_LOST_TIMEOUT_SECONDS:
+                self._status_message = (
+                    "Step back into both camera views to resume monitoring. "
+                    "Your calibration is still saved."
                 )
+            else:
+                self._status_message = "Landmarks are temporarily unstable. Reacquiring."
+            self._set_guidance(None, None, "normal")
             return
 
         self._tracking_lost_since = None
@@ -1252,7 +1257,12 @@ class MonitoringSession:
         return all(analysis is not None and analysis.calibration_ready for analysis in analyses.values())
 
     def _required_views_tracked(self, analyses: dict[CameraRole, FrameAnalysis | None]) -> bool:
-        return self._calibration_ready(analyses)
+        return all(
+            analysis is not None
+            and not analysis.missing_required_points
+            and analysis.metrics is not None
+            for analysis in analyses.values()
+        )
 
     def _awaiting_message(self, analyses: dict[CameraRole, FrameAnalysis | None]) -> str:
         reasons = [
@@ -1277,6 +1287,8 @@ class MonitoringSession:
             elif analysis.missing_required_points:
                 missing = ", ".join(analysis.missing_required_points[:3])
                 reasons.append(f"{label} missing {missing}")
+            elif not analysis.calibration_quality.passed:
+                reasons.append(f"{label} setup: {analysis.calibration_quality.summary}")
         return "; ".join(reasons) if reasons else "landmark tracking was unstable"
 
     def _not_enough_samples_reason(self, valid_ratio: float) -> str:
@@ -1312,6 +1324,12 @@ class MonitoringSession:
             "readiness_reason": analysis.readiness_reason,
             "missing_required_points": analysis.missing_required_points,
             "missing_optional_points": analysis.missing_optional_points,
+            "calibration_quality": {
+                "passed": analysis.calibration_quality.passed,
+                "score": analysis.calibration_quality.score,
+                "issues": analysis.calibration_quality.issues,
+                "guidance": analysis.calibration_quality.guidance,
+            },
             "metrics": analysis.metrics.as_dict() if analysis.metrics is not None else {},
         }
 

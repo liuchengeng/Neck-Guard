@@ -15,6 +15,8 @@ NeckGuard is a local Windows desktop tray application for dual-camera shoulder a
 
 - Keep source in the current flat package layout unless a refactor is explicitly approved.
 - Do not change posture thresholds, calibration behavior, UI flow, or packaging behavior as part of repository cleanup.
+- Keep calibration setup quality checks scoped to calibration gating. During active monitoring, do not treat failed setup quality as landmark loss when required landmarks and metrics are still available.
+- Preserve the in-memory baseline when the user temporarily leaves the camera view. Reacquire landmarks and resume monitoring when they return instead of forcing recalibration.
 - Do not delete ignored local artifacts such as `.venv/`, `build/`, `dist/`, `__pycache__/`, or generated `*.spec` files unless explicitly approved.
 - Use `docs/project-charter.md` for purpose, scope, and decision rules.
 - Use `docs/project-structure.md` before adding, moving, or deleting project files.

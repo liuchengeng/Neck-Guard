@@ -210,9 +210,14 @@ class PreviewRenderer:
             return
 
         if not analysis.calibration_ready:
+            prefix = (
+                "Waiting for landmarks"
+                if analysis.missing_required_points
+                else "Adjust camera setup"
+            )
             self._draw_wrapped_text(
                 draw,
-                f"Waiting for landmarks: {analysis.readiness_reason}",
+                f"{prefix}: {analysis.readiness_reason}",
                 (x, y),
                 max_width=max_x - x,
                 font=self._fonts["small"],
@@ -382,6 +387,8 @@ class PreviewRenderer:
             return "Analyzing", "#355C7D"
         if stream.analysis.calibration_ready:
             return "Ready", "#23663F"
+        if not stream.analysis.missing_required_points:
+            return "Adjust setup", "#7A4A18"
         return "Waiting for landmarks", "#7A5A18"
 
     def _idle_guidance(self, snapshot: "SessionSnapshot") -> tuple[str, str, str]:
@@ -400,7 +407,7 @@ class PreviewRenderer:
         if snapshot.mode == "arming":
             return (
                 "Preparing calibration",
-                "Hold an upright sitting posture while both views stabilize their required landmarks.",
+                "Hold an upright sitting posture while both views pass landmark and camera setup checks.",
                 "Calibration starts automatically after both views stay ready.",
             )
         if snapshot.mode == "calibrating":

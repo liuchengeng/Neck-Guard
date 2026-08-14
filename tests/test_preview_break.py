@@ -8,8 +8,10 @@ from runtime.monitoring_session import BREAK_STEPS, SessionSnapshot
 from runtime.preview_renderer import (
     CALIBRATION_BUTTON_BOUNDS,
     HEADER_TEXT_X,
+    PreviewStreamState,
     PreviewRenderer,
 )
+from vision.posture_monitor import CalibrationQuality, FrameAnalysis, ViewLandmarks
 
 
 def make_snapshot(**overrides: object) -> SessionSnapshot:
@@ -71,6 +73,42 @@ class PreviewBreakTests(unittest.TestCase):
 
         self.assertTrue(fitted.endswith("..."))
         self.assertLessEqual(renderer._text_size(draw, fitted, renderer._fonts["body"])[0], max_width)
+
+    def test_stream_status_distinguishes_camera_setup_from_missing_landmarks(self) -> None:
+        renderer = PreviewRenderer()
+        analysis = FrameAnalysis(
+            role="front",
+            visible_side=None,
+            landmarks=ViewLandmarks(role="front", points={}, missing_points=()),
+            required_points_present=(),
+            optional_points_present=(),
+            missing_required_points=(),
+            missing_optional_points=(),
+            readiness_reason="Use the built-in camera as Front View and face it directly.",
+            calibration_ready=False,
+            metrics=None,
+            message="",
+            calibration_quality=CalibrationQuality(
+                passed=False,
+                score=65.0,
+                issues=("Front view looks too side-on",),
+                guidance=("Use the built-in camera as Front View and face it directly.",),
+            ),
+        )
+
+        status, fill = renderer._stream_status(
+            PreviewStreamState(
+                name="Front",
+                role="front",
+                online=True,
+                backend_name="dshow",
+                frame=None,
+                analysis=analysis,
+            )
+        )
+
+        self.assertEqual(status, "Adjust setup")
+        self.assertEqual(fill, "#7A4A18")
 
 
 if __name__ == "__main__":

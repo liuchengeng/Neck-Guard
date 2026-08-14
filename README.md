@@ -29,6 +29,7 @@ Main entry points:
 - Dual-camera health checks and automatic reconnection.
 - Manual upright-posture calibration.
 - Dedicated front-view and side-view posture landmarks.
+- Calibration setup quality checks for camera angle, framing, and upright pose.
 - Coaching-style preview window that opens on app startup.
 - Always-on-top desktop status badge with color-coded posture state.
 - Actionable posture adjustment guidance.
@@ -53,10 +54,12 @@ Neck-Guard/
 |   `-- capture.py
 |-- runtime/
 |   |-- app_controller.py
+|   |-- break_window.py
 |   |-- monitoring_session.py
 |   |-- metrics_logger.py
 |   |-- preview_renderer.py
 |   |-- settings_window.py
+|   |-- status_overlay.py
 |   |-- tray_controller.py
 |   `-- guidance.py
 |-- utils/
@@ -132,6 +135,8 @@ dist/NeckGuard/
 - Drag the status badge to move it. Double-click it to reopen the preview.
 - The status badge periodically refreshes its topmost layer so it can stay visible over normal desktop apps and many borderless-window games. Exclusive fullscreen games can still hide desktop overlays; use borderless windowed mode when you need the badge during gameplay.
 - Click `Start Calibration` in the preview header or press `C` while the preview window is focused to calibrate.
+- Calibration starts only after both views pass landmark and camera setup checks. If a camera angle, framing, or upright pose is unreliable, the preview shows `Adjust setup` with a concrete fix.
+- If you temporarily leave the camera view after calibration, monitoring waits for landmarks to return and keeps the current baseline.
 - Double-click the tray icon to reopen the preview window after closing it.
 - Use the tray menu to start calibration, start or snooze a micro break, pause monitoring, show or hide the preview, enable startup launch, or open settings.
 - The default full-alert trigger duration is `3.0` seconds.
@@ -148,9 +153,9 @@ dist/NeckGuard/
 - Model cache: `%LOCALAPPDATA%\NeckGuard\models`
 - Bundled model files: `utils/config/*.task`
 
-The posture baseline is kept only in the current process memory. Restarting the app requires recalibration.
+The posture baseline is kept only in the current process memory. Restarting the app, moving a camera, or changing the side-view setting requires recalibration. Temporarily leaving the camera view does not clear the baseline.
 
-Metrics diagnostics record timestamps, posture metrics, deviations, warning or alert causes, break reminder events, and calibration outcomes. They do not save images or video frames.
+Metrics diagnostics record timestamps, posture metrics, deviations, warning or alert causes, break reminder events, calibration quality issues, and calibration outcomes. They do not save images or video frames.
 
 No environment variables are required now. `.env.example` records the current local configuration policy.
 
