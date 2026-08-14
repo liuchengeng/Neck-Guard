@@ -2,24 +2,24 @@
 
 ## Current Goal
 
-Stabilize NeckGuard's calibration, continuous-alert, break-reminder, and local-state behavior while keeping each responsibility in a focused module.
+Finish a coherent desktop UI redesign that keeps the dual-camera workflow fast to read while preserving the stabilized monitoring behavior.
 
 ## Current Scope
 
 - Preserve the documented dual-camera calibration and monitoring workflow.
-- Count calibration samples only from new paired analysis frames.
-- Keep calibration state separate from deviation and continuous-alert state.
-- Provide fixed-interval micro-break reminders as a non-detection feature.
-- Keep user settings recoverable and metrics logs bounded.
+- Keep live camera evidence as the primary preview object and posture action as the secondary object.
+- Use one shared compact dark system across preview, settings, break coach, and desktop badge.
+- Preserve calibration, continuous-alert, break reminder, settings, and metrics behavior.
+- Validate normal, calibration, alert, break, and task-window states from the current revision.
 - Keep MediaPipe model assets tracked under `utils/config/`.
 - Keep local dependency, build, cache, and generated output folders ignored.
 - Keep repository documentation, focused unit coverage, and validation commands current as features are added.
 
 ## Non-Goals For This Pass
 
-- No posture detection UI redesign.
-- No packaging script changes.
-- No file moves or cleanup deletion.
+- No posture threshold or calibration algorithm changes.
+- No packaging script or dependency changes.
+- No source-layout migration or cleanup deletion.
 
 ## First Useful Workflow
 
@@ -45,4 +45,4 @@ Stabilize NeckGuard's calibration, continuous-alert, break-reminder, and local-s
 
 ## Next Decision
 
-After this stabilization round, validate the packaged desktop app with two cameras, then address dependency reproducibility in a separately verified change.
+After the UI redesign passes review, validate the packaged desktop app with two cameras, then address dependency reproducibility in a separately verified change.

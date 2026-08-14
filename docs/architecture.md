@@ -21,6 +21,7 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 - `runtime/tray_controller.py`: Pystray icon, default preview-open action, menu, status updates, and notifications.
 - `runtime/settings_window.py`: Tkinter settings window for startup launch, alert timing, sensitivity, side camera visible side, and break reminders.
 - `runtime/guidance.py`: posture guidance templates and hint construction.
+- `runtime/ui_theme.py`: shared color, typography, Pillow font, and Tk theme tokens for all custom desktop surfaces.
 - `camera/capture.py`: OpenCV camera opening, backend fallback, capture configuration, and frame reads.
 - `vision/posture_monitor.py`: MediaPipe Pose and Face analysis, model acquisition, landmark extraction, smoothing, calibration setup quality checks, metric computation, and overlay drawing.
 - `utils/`: app paths, settings persistence, logging, single-instance guard, Windows startup integration, and DPI awareness.
@@ -39,7 +40,7 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 10. When a micro break is due, the break coach popup opens automatically, starts the configured break countdown without a second system notification, highlights the current action, and closes after the break is dismissed, snoozed, completed, or no longer active. Dismissal is remembered until that reminder state resets.
 11. Double-clicking the tray icon invokes the default `Open Preview` action without hiding an already visible preview.
 12. Clicking the preview header button or pressing `C` in the focused preview window requests calibration.
-13. The preview thread renders annotated frames and guidance through OpenCV.
+13. The preview thread renders annotated frames and guidance through OpenCV. Preview, settings, break coach, and desktop badge styling share the tokens in `runtime/ui_theme.py`.
 
 ## State And Data Flow
 

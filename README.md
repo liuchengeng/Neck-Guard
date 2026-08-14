@@ -34,6 +34,7 @@ Main entry points:
 - Dedicated front-view and side-view posture landmarks.
 - Calibration setup quality checks for camera angle, framing, and upright pose.
 - Coaching-style preview window that opens on app startup.
+- Unified compact dark interface across preview, settings, break coach, and desktop status badge.
 - Always-on-top desktop status badge with color-coded posture state.
 - Actionable posture adjustment guidance.
 - Configurable alert trigger duration.
@@ -67,7 +68,8 @@ Neck-Guard/
 |   |-- settings_window.py
 |   |-- status_overlay.py
 |   |-- tray_controller.py
-|   `-- guidance.py
+|   |-- guidance.py
+|   `-- ui_theme.py
 |-- utils/
 |   |-- app_paths.py
 |   |-- logging_setup.py

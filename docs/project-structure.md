@@ -75,6 +75,7 @@ Ignored local artifacts currently present on this machine include `.venv/`, `bui
 | `runtime/` | Runtime orchestration and UI package | keep | already correct | Contains app controller, session orchestration, tray, preview, settings, guidance, calibration, and alert state. |
 | `runtime/calibration.py` | Calibration state and sampling | keep | already correct | Counts unique paired analysis frames and constructs the in-memory baseline. |
 | `runtime/posture_alerts.py` | Deviation and alert state | keep | already correct | Owns thresholds, severity classification, and continuous-alert tracking. |
+| `runtime/ui_theme.py` | Shared desktop UI tokens | keep | already correct | Keeps Pillow, Tk, and Win32-rendered surfaces on one visual system. |
 | `runtime/break_window.py` | Break coach popup | keep | already correct | Shows the configured follow-along countdown and supports dismiss or snooze behavior. |
 | `runtime/metrics_logger.py` | Local metrics diagnostics writer | keep | already correct | Writes bounded rotating JSONL diagnostics outside the repository and drops image/video payload keys. |
 | `runtime/status_overlay.py` | Always-on-top desktop status badge | keep | fixed now | Provides a clear color-coded posture state surface independent of the tray and preview window. |
