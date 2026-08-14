@@ -18,7 +18,10 @@ This repository is now a daily-use desktop app rather than the original pose mon
 Main entry points:
 
 - `app.py`: single-instance startup entry.
-- `runtime/`: tray controller, preview renderer, monitoring state machine, and settings window.
+- `runtime/monitoring_session.py`: camera workers and top-level session orchestration.
+- `runtime/calibration.py`: calibration sample collection and baseline construction.
+- `runtime/posture_alerts.py`: deviation thresholds and continuous-alert tracking.
+- `runtime/`: tray controller, preview renderer, break coach, and settings window.
 - `vision/posture_monitor.py`: fused Pose + Face analysis.
 - `camera/capture.py`: dual-camera capture and backend fallback.
 - `utils/`: settings, logging, paths, and Windows integration.
@@ -47,6 +50,7 @@ Neck-Guard/
 |-- .github/
 |-- docs/
 |-- app.py
+|-- DESIGN.md
 |-- requirements.txt
 |-- build_windows.ps1
 |-- .env.example
@@ -55,8 +59,10 @@ Neck-Guard/
 |-- runtime/
 |   |-- app_controller.py
 |   |-- break_window.py
+|   |-- calibration.py
 |   |-- monitoring_session.py
 |   |-- metrics_logger.py
+|   |-- posture_alerts.py
 |   |-- preview_renderer.py
 |   |-- settings_window.py
 |   |-- status_overlay.py
@@ -142,7 +148,7 @@ dist/NeckGuard/
 - The default full-alert trigger duration is `3.0` seconds.
 - Sensitivity supports `low`, `normal`, and `high`; `normal` is now more forgiving than the initial baseline, `high` is more sensitive, and `low` is the most conservative.
 - The side camera visible side can be set to `auto`, `left`, or `right`; `auto` is the default. Changing it requires recalibration.
-- Break reminders are enabled by default every `30` minutes. When due, a `NeckGuard Break` popup opens automatically, starts a `60` second countdown, highlights the three follow-along actions, and offers a `10` minute snooze.
+- Break reminders are enabled by default every `30` minutes. When due, a `NeckGuard Break` popup opens automatically, starts the configured countdown, highlights the three follow-along actions, and offers a `10` minute snooze. Dismissing the popup keeps it closed for that reminder; snoozing schedules the next reminder.
 - The preview window prioritizes coaching guidance over raw debug output.
 
 ## Local Settings And Data
@@ -155,7 +161,7 @@ dist/NeckGuard/
 
 The posture baseline is kept only in the current process memory. Restarting the app, moving a camera, or changing the side-view setting requires recalibration. Temporarily leaving the camera view does not clear the baseline.
 
-Metrics diagnostics record timestamps, posture metrics, deviations, warning or alert causes, break reminder events, calibration quality issues, and calibration outcomes. They do not save images or video frames.
+Metrics diagnostics record timestamps, posture metrics, deviations, warning or alert causes, break reminder events, calibration quality issues, and calibration outcomes. They do not save images or video frames. The JSONL log rotates at 10 MB and keeps three backups.
 
 No environment variables are required now. `.env.example` records the current local configuration policy.
 

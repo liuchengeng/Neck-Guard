@@ -17,7 +17,7 @@
 | Utilities and platform integration | `utils/` | Commit |
 | Bundled MediaPipe models | `utils/config/*.task` | Commit |
 | Automated tests | `tests/` | Commit |
-| Project documentation | `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/` | Commit |
+| Project documentation and UI rules | `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `DESIGN.md`, `docs/` | Commit |
 | GitHub templates | `.github/` | Commit |
 | Dependency list | `requirements.txt` | Commit |
 | Packaging script | `build_windows.ps1` | Commit |
@@ -49,6 +49,7 @@ Neck-Guard/
 |-- README.md
 |-- CONTRIBUTING.md
 |-- AGENTS.md
+|-- DESIGN.md
 `-- .env.example
 ```
 
@@ -71,9 +72,11 @@ Ignored local artifacts currently present on this machine include `.venv/`, `bui
 | --- | --- | --- | --- | --- |
 | `app.py` | Startup entry point | keep | already correct | Documented entry point and import paths depend on the current root-level startup file. |
 | `camera/` | Camera capture package | keep | already correct | Source package used by `runtime/monitoring_session.py`. |
-| `runtime/` | Runtime orchestration and UI package | keep | already correct | Contains app controller, tray, preview, settings, guidance, and monitoring state machine. |
-| `runtime/break_window.py` | Break coach popup | keep | fixed now | Shows the automatic follow-along break countdown and snooze control. |
-| `runtime/metrics_logger.py` | Local metrics diagnostics writer | keep | already correct | Appends JSONL runtime metrics outside the repository and drops image/video payload keys. |
+| `runtime/` | Runtime orchestration and UI package | keep | already correct | Contains app controller, session orchestration, tray, preview, settings, guidance, calibration, and alert state. |
+| `runtime/calibration.py` | Calibration state and sampling | keep | already correct | Counts unique paired analysis frames and constructs the in-memory baseline. |
+| `runtime/posture_alerts.py` | Deviation and alert state | keep | already correct | Owns thresholds, severity classification, and continuous-alert tracking. |
+| `runtime/break_window.py` | Break coach popup | keep | already correct | Shows the configured follow-along countdown and supports dismiss or snooze behavior. |
+| `runtime/metrics_logger.py` | Local metrics diagnostics writer | keep | already correct | Writes bounded rotating JSONL diagnostics outside the repository and drops image/video payload keys. |
 | `runtime/status_overlay.py` | Always-on-top desktop status badge | keep | fixed now | Provides a clear color-coded posture state surface independent of the tray and preview window. |
 | `utils/` | Shared utilities and Windows integration | keep | already correct | Contains paths, settings, logging, single-instance guard, and Windows helpers. |
 | `utils/config/*.task` | Bundled MediaPipe model assets | keep | already correct | Tracked assets required by local and packaged runs. |
@@ -81,6 +84,7 @@ Ignored local artifacts currently present on this machine include `.venv/`, `bui
 | `tests/` | Automated test suite | create | fixed now | Holds standard-library tests for pure logic that can run without cameras or a desktop session. |
 | `docs/` | Durable project documentation | create | fixed now | Required for project charter, plan, architecture, and structure rules. |
 | `.env.example` | Environment policy example | create | fixed now | Records that no environment variables are currently required. |
+| `DESIGN.md` | Desktop UI rules | keep | already correct | Defines the compact utility-app visual language and accessibility constraints. |
 | `.github/` | Pull request and issue templates | keep | already correct | Project collaboration metadata. |
 | `.venv/` | Local dependency environment | ignore | already correct | Machine-local dependency directory. |
 | `build/`, `dist/`, `NeckGuard.spec` | PyInstaller generated output | ignore | already correct | Build artifacts are reproducible outputs and should not be committed by default. |

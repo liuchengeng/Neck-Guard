@@ -10,12 +10,12 @@ NeckGuard is a local Windows desktop tray application for dual-camera shoulder a
 - First useful workflow: run `app.py`, keep both front and side cameras online, calibrate upright posture, monitor posture drift, and receive tray or sound alerts when posture stays outside configured thresholds.
 - Runtime surface: Windows system tray app with optional OpenCV preview window, Tkinter settings window, global hotkey, and Windows startup integration.
 - Model strategy: MediaPipe `.task` model files in `utils/config/` are project assets and are tracked in Git for reproducible local and packaged runs.
-- Current quality priority: preserve the existing workflow and keep it reproducible.
+- Current quality priority: preserve the existing workflow with automated pure-logic regression tests, bounded local diagnostics, and focused runtime modules.
 
 ## Boundaries
 
 - Do not add a one-camera fallback unless explicitly requested.
-- Do not change posture thresholds, calibration behavior, UI flow, or packaging behavior as part of repository cleanup.
+- Change posture thresholds, calibration behavior, UI flow, or packaging behavior only as an explicit, tested product change rather than incidental cleanup.
 - Do not delete ignored local artifacts such as `.venv/`, `build/`, `dist/`, `__pycache__/`, or generated `*.spec` files without explicit approval.
 - Keep the current flat package layout unless a refactor is explicitly approved.
 
@@ -28,6 +28,6 @@ NeckGuard is a local Windows desktop tray application for dual-camera shoulder a
 
 ## Open Decisions
 
-- Whether to add automated tests for pure logic such as settings loading, backend ordering, and metric deviation evaluation.
 - Whether to formalize CI, linting, or type checking beyond local compile validation.
 - Whether packaging output should ever be attached to releases outside Git.
+- Whether to maintain a locked dependency set for repeatable packaging.
