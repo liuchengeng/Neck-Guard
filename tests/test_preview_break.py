@@ -7,6 +7,9 @@ from PIL import Image, ImageDraw
 
 from runtime.monitoring_session import BREAK_STEPS, SessionSnapshot
 from runtime.preview_renderer import (
+    CALIBRATION_BUTTON_BOUNDS,
+    CANVAS_HEIGHT,
+    CANVAS_WIDTH,
     HEADER_TEXT_MAX_X,
     HEADER_TEXT_X,
     PreviewStreamState,
@@ -44,6 +47,42 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
 
 
 class PreviewBreakTests(unittest.TestCase):
+    def test_preview_scales_canvas_and_calibration_hit_target_together(self) -> None:
+        renderer = PreviewRenderer(display_scale=1.5)
+        snapshot = make_snapshot(
+            mode="waiting_cameras",
+            all_streams_online=False,
+            front_online=False,
+            side_online=True,
+        )
+        streams = [
+            PreviewStreamState("Front", "front", False, "dshow", None, None),
+            PreviewStreamState("Side", "side", True, "dshow", None, None),
+        ]
+
+        frame = renderer.render(snapshot=snapshot, streams=streams)
+
+        self.assertEqual(frame.shape[:2], (round(CANVAS_HEIGHT * 1.5), round(CANVAS_WIDTH * 1.5)))
+        self.assertEqual(
+            renderer.calibration_button_bounds,
+            tuple(round(value * 1.5) for value in CALIBRATION_BUTTON_BOUNDS),
+        )
+
+    def test_waiting_for_camera_uses_warning_accent_and_specific_guidance(self) -> None:
+        renderer = PreviewRenderer()
+        snapshot = make_snapshot(
+            mode="waiting_cameras",
+            all_streams_online=False,
+            front_online=False,
+            side_online=True,
+        )
+
+        title, _, footer = renderer._idle_guidance(snapshot)
+
+        self.assertEqual(renderer._guidance_accent(snapshot), WARNING)
+        self.assertEqual(title, "Front camera is offline")
+        self.assertIn("different camera indices", footer)
+
     def test_due_break_uses_active_accent(self) -> None:
         renderer = PreviewRenderer()
         snapshot = make_snapshot(break_state="due", next_break_due_seconds=0.0)

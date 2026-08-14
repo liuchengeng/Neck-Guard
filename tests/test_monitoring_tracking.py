@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import threading
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from runtime.calibration import CalibrationSession
+from runtime.calibration import ArmingSession, CalibrationSession
 from runtime.monitoring_session import MonitoringSession
 from runtime.posture_alerts import PostureAlertTracker
 from utils.settings_store import AppSettings
@@ -94,6 +97,80 @@ class _NullMetricsLogger:
 
 
 class MonitoringTrackingTests(unittest.TestCase):
+    def test_calibration_does_not_start_until_both_cameras_are_online(self) -> None:
+        session = MonitoringSession.__new__(MonitoringSession)
+        session._lock = threading.Lock()
+        session._paused = False
+        session._mode = "waiting_cameras"
+        session._status_message = "Waiting for both cameras."
+        session._baseline = object()
+        session._notifications = []
+        streams = (
+            SimpleNamespace(capture=SimpleNamespace(snapshot=lambda: SimpleNamespace(online=False))),
+            SimpleNamespace(capture=SimpleNamespace(snapshot=lambda: SimpleNamespace(online=True))),
+        )
+        session._current_streams = lambda: streams
+
+        started = session.request_calibration()
+
+        self.assertFalse(started)
+        self.assertEqual(session._mode, "waiting_cameras")
+        self.assertIsNotNone(session._baseline)
+        self.assertEqual(
+            session._status_message,
+            "Connect both cameras before starting calibration.",
+        )
+
+    def test_camera_index_change_requires_stream_restart(self) -> None:
+        previous = AppSettings(front_camera_index=1, side_camera_index=0)
+        current = AppSettings(front_camera_index=2, side_camera_index=0)
+
+        self.assertTrue(MonitoringSession._camera_settings_changed(previous, current))
+        self.assertFalse(MonitoringSession._camera_settings_changed(previous, previous))
+
+    def test_rebuilt_streams_use_the_new_capture_settings(self) -> None:
+        session = MonitoringSession.__new__(MonitoringSession)
+        session.settings = AppSettings(camera_width=640, camera_height=480)
+        updated = AppSettings(
+            camera_width=1280,
+            camera_height=720,
+            reconnect_interval_seconds=4.0,
+            analysis_interval_seconds=0.25,
+        )
+
+        with (
+            patch("runtime.monitoring_session.CaptureWorker") as capture_worker,
+            patch("runtime.monitoring_session.AnalysisWorker") as analysis_worker,
+        ):
+            session._build_streams(updated)
+
+        self.assertEqual(capture_worker.call_count, 2)
+        for call in capture_worker.call_args_list:
+            self.assertEqual(call.kwargs["width"], 1280)
+            self.assertEqual(call.kwargs["height"], 720)
+            self.assertEqual(call.kwargs["reconnect_interval_seconds"], 4.0)
+        for call in analysis_worker.call_args_list:
+            self.assertEqual(call.kwargs["interval_seconds"], 0.25)
+
+    def test_first_online_tick_preserves_a_calibration_request(self) -> None:
+        session = MonitoringSession.__new__(MonitoringSession)
+        session._all_streams_online_last = False
+        session._mode = "arming"
+        session._arming = ArmingSession(started_at=100.0)
+        session._notifications = []
+
+        session._update_connectivity(True)
+
+        self.assertEqual(session._mode, "arming")
+        self.assertIsNotNone(session._arming)
+        self.assertEqual(session._notifications, [])
+
+    def test_tray_state_distinguishes_waiting_calibration_and_paused(self) -> None:
+        self.assertEqual(MonitoringSession._tray_state("waiting_cameras", False, None, 0.0), "yellow")
+        self.assertEqual(MonitoringSession._tray_state("awaiting_calibration", True, None, 0.0), "blue")
+        self.assertEqual(MonitoringSession._tray_state("awaiting_calibration", False, None, 0.0), "yellow")
+        self.assertEqual(MonitoringSession._tray_state("paused", False, None, 0.0), "gray")
+
     def test_calibration_does_not_count_the_same_analysis_frame_repeatedly(self) -> None:
         session = make_monitoring_session()
         session.settings = AppSettings(

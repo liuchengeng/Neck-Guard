@@ -10,7 +10,7 @@ from pynput import keyboard
 
 from runtime.break_window import BreakCoachWindow
 from runtime.monitoring_session import MonitoringSession, NotificationEvent, SessionSnapshot
-from runtime.preview_renderer import CALIBRATION_BUTTON_BOUNDS, WINDOW_NAME
+from runtime.preview_renderer import WINDOW_NAME
 from runtime.settings_window import SettingsWindow
 from runtime.status_overlay import StatusOverlay
 from runtime.tray_controller import TrayController
@@ -22,7 +22,7 @@ from utils.windows_integration import (
     open_in_explorer,
     set_startup_enabled,
 )
-from utils.windows_ui import enable_dpi_awareness
+from utils.windows_ui import enable_dpi_awareness, get_system_dpi_scale
 
 try:
     import winsound
@@ -46,7 +46,10 @@ class AppController:
             self.settings_store.save(loaded_settings)
 
         self.settings = loaded_settings
-        self.session = MonitoringSession(self.settings)
+        self.session = MonitoringSession(
+            self.settings,
+            preview_scale=get_system_dpi_scale(),
+        )
         self._stop_event = threading.Event()
         self._preview_lock = threading.Lock()
         self._preview_visible = self._initial_preview_visible(self.settings)
@@ -179,8 +182,10 @@ class AppController:
         self._request_calibration("tray")
 
     def _request_calibration(self, source: str) -> None:
-        LOGGER.info("Calibration requested by %s", source)
-        self.session.request_calibration()
+        if self.session.request_calibration():
+            LOGGER.info("Calibration started by %s", source)
+        else:
+            LOGGER.info("Calibration unavailable from %s", source)
 
     def _handle_preview_mouse(
         self,
@@ -194,7 +199,7 @@ class AppController:
         if event != cv2.EVENT_LBUTTONUP:
             return
 
-        x1, y1, x2, y2 = CALIBRATION_BUTTON_BOUNDS
+        x1, y1, x2, y2 = self.session.preview_calibration_button_bounds
         if x1 <= x <= x2 and y1 <= y <= y2:
             self._request_calibration("preview button")
 
@@ -238,6 +243,10 @@ class AppController:
 
     def _handle_save_settings(self, settings: AppSettings) -> None:
         autostart_changed = settings.auto_start != self.settings.auto_start
+        camera_changed = (
+            settings.front_camera_index != self.settings.front_camera_index
+            or settings.side_camera_index != self.settings.side_camera_index
+        )
         side_changed = settings.side_visible_side != self.settings.side_visible_side
         sensitivity_changed = settings.sensitivity != self.settings.sensitivity
         alert_changed = settings.alert_trigger_seconds != self.settings.alert_trigger_seconds
@@ -256,11 +265,12 @@ class AppController:
         LOGGER.info(
             (
                 "Settings updated: autostart_changed=%s alert_changed=%s "
-                "sensitivity_changed=%s side_changed=%s break_changed=%s"
+                "sensitivity_changed=%s camera_changed=%s side_changed=%s break_changed=%s"
             ),
             autostart_changed,
             alert_changed,
             sensitivity_changed,
+            camera_changed,
             side_changed,
             break_changed,
         )

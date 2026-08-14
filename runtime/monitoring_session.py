@@ -290,7 +290,13 @@ class AnalysisWorker:
 
 
 class MonitoringSession:
-    def __init__(self, settings: AppSettings, metrics_logger: MetricsLogger | None = None) -> None:
+    def __init__(
+        self,
+        settings: AppSettings,
+        metrics_logger: MetricsLogger | None = None,
+        *,
+        preview_scale: float = 1.0,
+    ) -> None:
         self.settings = settings
         self._lock = threading.Lock()
         self._streams_lock = threading.Lock()
@@ -300,7 +306,7 @@ class MonitoringSession:
             name="MonitoringSession",
             daemon=True,
         )
-        self._preview_renderer = PreviewRenderer()
+        self._preview_renderer = PreviewRenderer(display_scale=preview_scale)
         self._notifications: list[NotificationEvent] = []
         self._paused = False
         self._mode = "waiting_cameras"
@@ -347,12 +353,21 @@ class MonitoringSession:
             stream.analysis.stop()
             stream.capture.stop()
 
-    def request_calibration(self) -> None:
+    @property
+    def preview_calibration_button_bounds(self) -> tuple[int, int, int, int]:
+        return self._preview_renderer.calibration_button_bounds
+
+    def request_calibration(self) -> bool:
+        streams = self._current_streams()
+        all_streams_online = all(stream.capture.snapshot().online for stream in streams)
         with self._lock:
             if self._paused:
                 self._status_message = "Resume monitoring before starting calibration."
                 self._queue_notification("NeckGuard", self._status_message, "info", False)
-                return
+                return False
+            if not all_streams_online:
+                self._status_message = "Connect both cameras before starting calibration."
+                return False
 
             self._baseline = None
             self._arming = ArmingSession(started_at=time.monotonic())
@@ -362,6 +377,7 @@ class MonitoringSession:
             self._tracking_lost_since = None
             self._clear_alert_runtime()
             self._set_guidance(None, None, "normal")
+            return True
 
     def set_paused(self, paused: bool) -> None:
         with self._lock:
@@ -380,13 +396,15 @@ class MonitoringSession:
 
     def update_settings(self, settings: AppSettings) -> None:
         side_changed = settings.side_visible_side != self.settings.side_visible_side
+        camera_changed = self._camera_settings_changed(self.settings, settings)
+        streams_changed = side_changed or camera_changed
         break_settings_changed = (
             settings.break_reminders_enabled != self.settings.break_reminders_enabled
             or settings.break_interval_minutes != self.settings.break_interval_minutes
             or settings.break_duration_seconds != self.settings.break_duration_seconds
             or settings.break_snooze_minutes != self.settings.break_snooze_minutes
         )
-        if side_changed:
+        if streams_changed:
             old_streams = list(self._current_streams())
             for stream in old_streams:
                 stream.analysis.stop()
@@ -402,15 +420,19 @@ class MonitoringSession:
             self.settings = settings
             if break_settings_changed:
                 self._reset_break_runtime()
-            if side_changed:
+            if streams_changed:
                 self._clear_runtime_state()
                 self._mode = "awaiting_calibration"
-                self._status_message = "Side view setting changed. Please recalibrate before monitoring."
+                self._status_message = (
+                    "Camera setup changed. Reconnect both views, then calibrate."
+                )
                 self._queue_notification("NeckGuard", self._status_message, "info", False)
                 self._log_diagnostic(
                     "settings_changed",
                     {
                         "requires_recalibration": True,
+                        "front_camera_index": settings.front_camera_index,
+                        "side_camera_index": settings.side_camera_index,
                         "side_visible_side": settings.side_visible_side,
                         "sensitivity": settings.sensitivity,
                     },
@@ -429,15 +451,15 @@ class MonitoringSession:
                 )
             else:
                 self._clear_alert_runtime()
-            if self._paused and side_changed:
+            if self._paused and streams_changed:
                 self._mode = "paused"
                 self._status_message = (
-                    "Side view setting changed. Monitoring is paused; recalibrate after resuming."
+                    "Camera setup changed. Monitoring is paused; reconnect and recalibrate after resuming."
                 )
             elif self._paused:
                 self._mode = "paused"
                 self._status_message = "Alert settings updated. Monitoring is still paused."
-            elif side_changed:
+            elif streams_changed:
                 pass
             elif self._baseline is not None:
                 self._mode = "monitoring"
@@ -445,6 +467,19 @@ class MonitoringSession:
             else:
                 self._status_message = self._settings_updated_message(settings)
             self._set_guidance(None, None, "normal")
+
+    @staticmethod
+    def _camera_settings_changed(previous: AppSettings, current: AppSettings) -> bool:
+        return any(
+            (
+                previous.front_camera_index != current.front_camera_index,
+                previous.side_camera_index != current.side_camera_index,
+                previous.front_camera_backend != current.front_camera_backend,
+                previous.side_camera_backend != current.side_camera_backend,
+                previous.camera_width != current.camera_width,
+                previous.camera_height != current.camera_height,
+            )
+        )
 
     def is_paused(self) -> bool:
         with self._lock:
@@ -562,6 +597,7 @@ class MonitoringSession:
                 visible_side=None,
                 camera_index=settings.front_camera_index,
                 preferred_backend=settings.front_camera_backend,
+                settings=settings,
             ),
             self._create_stream(
                 name="Side",
@@ -569,6 +605,7 @@ class MonitoringSession:
                 visible_side=settings.side_visible_side,
                 camera_index=settings.side_camera_index,
                 preferred_backend=settings.side_camera_backend,
+                settings=settings,
             ),
         ]
 
@@ -580,21 +617,22 @@ class MonitoringSession:
         visible_side: Optional[ConfiguredVisibleSide],
         camera_index: int,
         preferred_backend: str,
+        settings: AppSettings,
     ) -> StreamRuntime:
         capture = CaptureWorker(
             name=name,
             camera_index=camera_index,
             preferred_backend=preferred_backend,
-            width=self.settings.camera_width,
-            height=self.settings.camera_height,
-            reconnect_interval_seconds=self.settings.reconnect_interval_seconds,
+            width=settings.camera_width,
+            height=settings.camera_height,
+            reconnect_interval_seconds=settings.reconnect_interval_seconds,
         )
         analysis = AnalysisWorker(
             name=name,
             role=role,
             visible_side=visible_side,
             capture_worker=capture,
-            interval_seconds=self.settings.analysis_interval_seconds,
+            interval_seconds=settings.analysis_interval_seconds,
         )
         return StreamRuntime(
             name=name,
@@ -815,14 +853,15 @@ class MonitoringSession:
             )
             LOGGER.warning("Camera disconnect detected; clearing active baseline")
         elif not self._all_streams_online_last and all_streams_online:
-            self._queue_notification(
-                "NeckGuard",
-                "Both cameras are online again. Recalibrate before monitoring.",
-                "info",
-                False,
-            )
-            self._mode = "awaiting_calibration"
-            self._status_message = "Both cameras recovered. Please recalibrate."
+            if self._mode not in {"arming", "calibrating"}:
+                self._queue_notification(
+                    "NeckGuard",
+                    "Both cameras are online again. Recalibrate before monitoring.",
+                    "info",
+                    False,
+                )
+                self._mode = "awaiting_calibration"
+                self._status_message = "Both cameras recovered. Please recalibrate."
             LOGGER.info("Both cameras recovered")
 
         self._all_streams_online_last = all_streams_online
@@ -1290,9 +1329,13 @@ class MonitoringSession:
         current_alert_until: float,
     ) -> str:
         now = time.monotonic()
+        if mode == "paused":
+            return "gray"
+        if not all_streams_online:
+            return "yellow"
         if current_alert_message is not None and now < current_alert_until:
             return "red"
-        if mode in {"arming", "calibrating"}:
+        if mode in {"awaiting_calibration", "arming", "calibrating"}:
             return "blue"
         if mode == "monitoring" and all_streams_online:
             return "green"

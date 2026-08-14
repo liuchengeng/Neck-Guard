@@ -91,7 +91,11 @@ class TrayController:
         break_state = snapshot.break_state if snapshot is not None else "idle"
         preview_label = "Hide Preview" if preview_visible else "Show Preview"
         pause_label = "Resume Monitoring" if paused else "Pause Monitoring"
-        calibrate_enabled = snapshot is None or not paused
+        calibrate_enabled = (
+            snapshot is not None
+            and snapshot.all_streams_online
+            and not paused
+        )
         break_enabled = snapshot is not None and break_state != "disabled" and not paused
         snooze_enabled = break_enabled and break_state in {"due", "active", "snoozed"}
 
@@ -155,6 +159,7 @@ class TrayController:
             "gray": "#7A7A7A",
             "blue": "#3C78D8",
             "green": "#3AA655",
+            "yellow": "#E5A900",
             "red": "#D64541",
         }
         color = color_map.get(state, color_map["gray"])

@@ -63,7 +63,8 @@ class PreviewStreamState:
 
 
 class PreviewRenderer:
-    def __init__(self) -> None:
+    def __init__(self, *, display_scale: float = 1.0) -> None:
+        self._display_scale = max(1.0, min(2.0, display_scale))
         self._fonts = {
             "title": pillow_font(28, bold=True),
             "header": pillow_font(20, bold=True),
@@ -72,6 +73,10 @@ class PreviewRenderer:
             "small": pillow_font(13),
             "metric": pillow_font(14),
         }
+
+    @property
+    def calibration_button_bounds(self) -> tuple[int, int, int, int]:
+        return tuple(round(value * self._display_scale) for value in CALIBRATION_BUTTON_BOUNDS)
 
     def render(
         self,
@@ -90,6 +95,13 @@ class PreviewRenderer:
             calibration_gating=snapshot.mode in {"awaiting_calibration", "arming", "calibrating"},
         )
         self._draw_guidance_card(draw, snapshot)
+
+        if self._display_scale > 1.0:
+            scaled_size = (
+                round(CANVAS_WIDTH * self._display_scale),
+                round(CANVAS_HEIGHT * self._display_scale),
+            )
+            canvas = canvas.resize(scaled_size, Image.Resampling.LANCZOS)
 
         return cv2.cvtColor(np.array(canvas), cv2.COLOR_RGB2BGR)
 
@@ -141,7 +153,17 @@ class PreviewRenderer:
         snapshot: "SessionSnapshot",
     ) -> None:
         x1, y1, x2, y2 = CALIBRATION_BUTTON_BOUNDS
-        if snapshot.mode in {"arming", "calibrating"}:
+        if not snapshot.all_streams_online:
+            label = "Connect Both Cameras"
+            fill = SURFACE_ACTIVE
+            outline = BORDER
+            text_fill = TEXT_MUTED
+        elif snapshot.paused:
+            label = "Resume to Calibrate"
+            fill = SURFACE_ACTIVE
+            outline = BORDER
+            text_fill = TEXT_MUTED
+        elif snapshot.mode in {"arming", "calibrating"}:
             label = "Calibrating..."
             fill = SURFACE_ACTIVE
             outline = BORDER_STRONG
@@ -368,6 +390,12 @@ class PreviewRenderer:
     def _guidance_accent(self, snapshot: "SessionSnapshot") -> str:
         if snapshot.break_state in {"due", "active"}:
             return ACTIVE
+        if snapshot.paused:
+            return INACTIVE
+        if not snapshot.all_streams_online or snapshot.mode == "waiting_cameras":
+            return WARNING
+        if snapshot.mode in {"awaiting_calibration", "arming", "calibrating"}:
+            return ACTIVE
         return {
             "normal": STABLE,
             "warning": WARNING,
@@ -451,7 +479,7 @@ class PreviewRenderer:
         calibration_gating: bool = True,
     ) -> tuple[str, str]:
         if not stream.online:
-            return "Offline", INACTIVE
+            return "Offline", WARNING
         if stream.analysis is None:
             return "Analyzing", ACTIVE
         analysis = stream.analysis
@@ -469,10 +497,22 @@ class PreviewRenderer:
 
     def _idle_guidance(self, snapshot: "SessionSnapshot") -> tuple[str, str, str]:
         if snapshot.mode == "waiting_cameras":
+            if not snapshot.front_online and snapshot.side_online:
+                return (
+                    "Front camera is offline",
+                    "Reconnect the front camera before calibration can start.",
+                    "Open Settings to check that front and side use different camera indices.",
+                )
+            if snapshot.front_online and not snapshot.side_online:
+                return (
+                    "Side camera is offline",
+                    "Reconnect the side camera before calibration can start.",
+                    "Open Settings to check that front and side use different camera indices.",
+                )
             return (
                 "Waiting for both cameras",
                 "Keep both the front and side cameras online before posture monitoring can start.",
-                "Check that the side camera still sees the ear-to-shoulder area.",
+                "Reconnect both cameras, then start calibration.",
             )
         if snapshot.mode == "awaiting_calibration":
             return (

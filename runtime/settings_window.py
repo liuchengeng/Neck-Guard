@@ -106,6 +106,35 @@ class SettingsWindow:
 
         tk.Frame(container, bg=BORDER, height=1).pack(fill="x", pady=(0, 18))
 
+        ttk.Label(container, text="CAMERA SETUP", style="NG.Section.TLabel").pack(anchor="w")
+        camera_indices = tuple(str(index) for index in range(10))
+        front_camera_var = tk.StringVar(value=str(settings.front_camera_index))
+        side_camera_var = tk.StringVar(value=str(settings.side_camera_index))
+        for label, variable in (
+            ("Front camera index", front_camera_var),
+            ("Side camera index", side_camera_var),
+        ):
+            ttk.Label(container, text=label, style="NG.TLabel").pack(
+                anchor="w",
+                pady=(14, 4),
+            )
+            ttk.Combobox(
+                container,
+                textvariable=variable,
+                values=camera_indices,
+                state="readonly",
+                width=16,
+                style="NG.TCombobox",
+            ).pack(anchor="w")
+        ttk.Label(
+            container,
+            text="Use two different indices. Saving restarts both cameras and clears calibration.",
+            style="NG.Caption.TLabel",
+            wraplength=480,
+        ).pack(anchor="w", pady=(8, 18))
+
+        tk.Frame(container, bg=BORDER, height=1).pack(fill="x", pady=(0, 18))
+
         ttk.Label(
             container,
             text="POSTURE MONITORING",
@@ -218,6 +247,8 @@ class SettingsWindow:
 
         def reset_default() -> None:
             auto_start_var.set(defaults.auto_start)
+            front_camera_var.set(str(defaults.front_camera_index))
+            side_camera_var.set(str(defaults.side_camera_index))
             value_var.set(f"{self._default_alert_trigger_seconds:.1f}")
             sensitivity_var.set("normal")
             side_var.set("auto")
@@ -251,6 +282,20 @@ class SettingsWindow:
                 )
                 return
 
+            front_camera_index = read_int(front_camera_var, "Front camera index", 0, 9)
+            if front_camera_index is None:
+                return
+            side_camera_index = read_int(side_camera_var, "Side camera index", 0, 9)
+            if side_camera_index is None:
+                return
+            if front_camera_index == side_camera_index:
+                messagebox.showerror(
+                    "Invalid camera setup",
+                    "Front and side camera indices must be different.",
+                    parent=root,
+                )
+                return
+
             interval = read_int(interval_var, "Break interval", 5, 240)
             if interval is None:
                 return
@@ -266,6 +311,8 @@ class SettingsWindow:
                     **{
                         **settings.__dict__,
                         "auto_start": auto_start_var.get(),
+                        "front_camera_index": front_camera_index,
+                        "side_camera_index": side_camera_index,
                         "alert_trigger_seconds": value,
                         "sensitivity": sensitivity_var.get(),
                         "side_visible_side": side_var.get(),

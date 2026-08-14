@@ -33,11 +33,16 @@ class FakeSession:
         self.break_start_notify_values: list[bool] = []
         self.snooze_requests = 0
 
+    @property
+    def preview_calibration_button_bounds(self) -> tuple[int, int, int, int]:
+        return CALIBRATION_BUTTON_BOUNDS
+
     def update_settings(self, settings: AppSettings) -> None:
         self.updated.append(settings)
 
-    def request_calibration(self) -> None:
+    def request_calibration(self) -> bool:
         self.calibration_requests += 1
+        return True
 
     def start_break_now(self, now: float | None = None, *, notify: bool = True) -> None:
         del now
@@ -212,6 +217,33 @@ class TrayControllerMenuTests(unittest.TestCase):
         default_items = [item.text for item in items if item.default]
 
         self.assertEqual(default_items, ["Open Preview"])
+
+    def test_tray_calibration_is_disabled_until_both_cameras_are_online(self) -> None:
+        tray = TrayController.__new__(TrayController)
+        tray._lock = threading.Lock()
+        tray._snapshot = make_snapshot(
+            mode="waiting_cameras",
+            all_streams_online=False,
+            front_online=False,
+        )
+        tray._preview_visible = True
+        tray._autostart_enabled = False
+        tray._on_start_calibration = Mock()
+        tray._on_start_break = Mock()
+        tray._on_snooze_break = Mock()
+        tray._on_toggle_pause = Mock()
+        tray._on_show_preview = Mock()
+        tray._on_toggle_preview = Mock()
+        tray._on_open_settings = Mock()
+        tray._on_toggle_autostart = Mock()
+        tray._on_open_logs = Mock()
+        tray._on_exit = Mock()
+
+        calibration_item = next(
+            item for item in tray._build_menu() if item.text == "Start Calibration"
+        )
+
+        self.assertFalse(calibration_item.enabled)
 
 
 if __name__ == "__main__":

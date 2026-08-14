@@ -462,10 +462,10 @@ def status_from_snapshot(snapshot: "SessionSnapshot") -> OverlayStatus:
     if snapshot.paused:
         return OverlayStatus("idle", STATUS_COLORS["idle"], "PAUSE", "paused")
     if not snapshot.all_streams_online:
-        return OverlayStatus("idle", STATUS_COLORS["idle"], "WAIT", "camera")
+        return OverlayStatus("warning", STATUS_COLORS["warning"], "WAIT", "camera")
     if snapshot.break_state in {"due", "active"}:
         return OverlayStatus("active", STATUS_COLORS["active"], "BREAK", "reset")
-    if snapshot.mode in {"arming", "calibrating"}:
+    if snapshot.mode in {"awaiting_calibration", "arming", "calibrating"}:
         return OverlayStatus("active", STATUS_COLORS["active"], "CAL", "hold")
     if snapshot.tray_state == "red" or snapshot.guidance_level == "alert":
         return OverlayStatus("alert", STATUS_COLORS["alert"], "ALERT", "adjust")

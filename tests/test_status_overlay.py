@@ -106,6 +106,14 @@ class StatusOverlayTests(unittest.TestCase):
         self.assertEqual(status.color, STATUS_COLORS["active"])
         self.assertEqual(status.label, "CAL")
 
+    def test_awaiting_calibration_is_blue_when_cameras_are_online(self) -> None:
+        status = status_from_snapshot(
+            make_snapshot(mode="awaiting_calibration", tray_state="blue")
+        )
+
+        self.assertEqual(status.color, STATUS_COLORS["active"])
+        self.assertEqual(status.label, "CAL")
+
     def test_break_due_is_blue(self) -> None:
         status = status_from_snapshot(make_snapshot(break_state="due"))
 
@@ -117,6 +125,19 @@ class StatusOverlayTests(unittest.TestCase):
 
         self.assertEqual(status.color, STATUS_COLORS["idle"])
         self.assertEqual(status.label, "PAUSE")
+
+    def test_offline_camera_is_amber(self) -> None:
+        status = status_from_snapshot(
+            make_snapshot(
+                mode="waiting_cameras",
+                tray_state="yellow",
+                all_streams_online=False,
+                front_online=False,
+            )
+        )
+
+        self.assertEqual(status.color, STATUS_COLORS["warning"])
+        self.assertEqual(status.label, "WAIT")
 
 
 if __name__ == "__main__":
