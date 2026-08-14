@@ -36,6 +36,18 @@ class SettingsStoreTests(unittest.TestCase):
             self.assertEqual(payload["break_duration_seconds"], 60)
             self.assertEqual(payload["break_snooze_minutes"], 10)
 
+    def test_non_object_json_falls_back_to_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            settings_path = Path(temp_dir) / "settings.json"
+            settings_path.write_text("[]", encoding="utf-8")
+
+            with patch.object(settings_store, "get_settings_path", return_value=settings_path):
+                loaded = SettingsStore().load()
+
+            self.assertEqual(loaded, AppSettings())
+            normalized = json.loads(settings_path.read_text(encoding="utf-8"))
+            self.assertIsInstance(normalized, dict)
+
     def test_load_ignores_unknown_keys_and_preserves_known_overrides(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             settings_path = Path(temp_dir) / "settings.json"

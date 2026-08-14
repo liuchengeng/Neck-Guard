@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import asdict, dataclass
 from typing import Literal
 
@@ -58,6 +59,7 @@ class AppSettings:
 class SettingsStore:
     def __init__(self) -> None:
         self.path = get_settings_path()
+        self._lock = threading.RLock()
 
     def load(self) -> AppSettings:
         defaults = AppSettings()
@@ -68,6 +70,9 @@ class SettingsStore:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            self.save(defaults)
+            return defaults
+        if not isinstance(payload, dict):
             self.save(defaults)
             return defaults
 
@@ -95,10 +100,11 @@ class SettingsStore:
         return settings
 
     def save(self, settings: AppSettings) -> None:
-        self.path.write_text(
-            json.dumps(asdict(settings), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        encoded = json.dumps(asdict(settings), ensure_ascii=False, indent=2)
+        temporary_path = self.path.with_suffix(f"{self.path.suffix}.tmp")
+        with self._lock:
+            temporary_path.write_text(encoded, encoding="utf-8")
+            temporary_path.replace(self.path)
 
     @staticmethod
     def _normalize_int_range(

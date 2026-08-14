@@ -40,6 +40,14 @@ class BreakCoachTests(unittest.TestCase):
         self.assertIn("60-second", notifications[0].message)
         self.assertEqual(session._metrics_logger.events[0][0], "break_reminder_shown")
 
+    def test_break_reminder_uses_configured_duration(self) -> None:
+        session = make_session(AppSettings(break_duration_seconds=90))
+
+        session._update_break_timer(100.0)
+        session._update_break_timer(1900.0)
+
+        self.assertIn("90-second", session.drain_notifications()[0].message)
+
     def test_pause_does_not_accumulate_break_time(self) -> None:
         session = make_session()
 

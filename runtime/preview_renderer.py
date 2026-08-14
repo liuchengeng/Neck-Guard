@@ -348,7 +348,7 @@ class PreviewRenderer:
                 else "Hold this reset until the timer finishes."
             )
         else:
-            title = "Time for a 60-second neck reset"
+            title = self._break_title(snapshot)
             footer = "Follow the break popup, or use the tray menu to snooze."
 
         body = "  ".join(
@@ -366,6 +366,10 @@ class PreviewRenderer:
             line_spacing=8,
         )
         draw.text((x1 + 24, y2 - 34), footer, font=self._fonts["small"], fill="#D7E4EA")
+
+    @staticmethod
+    def _break_title(snapshot: "SessionSnapshot") -> str:
+        return f"Time for a {snapshot.break_duration_seconds}-second neck reset"
 
     def _frame_image(self, stream: PreviewStreamState) -> Image.Image:
         width = FRAME_WIDTH - 32

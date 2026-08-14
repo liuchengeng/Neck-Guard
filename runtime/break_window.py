@@ -47,7 +47,7 @@ def break_payload_from_snapshot(
     return BreakCoachPayload(
         state=snapshot.break_state,
         seconds_remaining=snapshot.break_seconds_remaining,
-        duration_seconds=settings.break_duration_seconds,
+        duration_seconds=snapshot.break_duration_seconds,
         snooze_minutes=settings.break_snooze_minutes,
         steps=snapshot.break_steps or FALLBACK_BREAK_STEPS,
     )
@@ -82,11 +82,14 @@ class BreakCoachWindow:
         self._on_snooze_break = on_snooze_break
         self._lock = threading.Lock()
         self._is_open = False
+        self._suppressed = False
         self._updates: queue.SimpleQueue[BreakCoachPayload | None] = queue.SimpleQueue()
 
     def show_or_update(self, snapshot: "SessionSnapshot", settings: AppSettings) -> None:
         payload = break_payload_from_snapshot(snapshot, settings)
         with self._lock:
+            if self._suppressed:
+                return
             if self._is_open:
                 self._updates.put(payload)
                 return
@@ -102,12 +105,18 @@ class BreakCoachWindow:
 
     def close(self) -> None:
         with self._lock:
+            self._suppressed = False
             if not self._is_open:
                 return
         self._updates.put(None)
 
     def _mark_closed(self) -> None:
         with self._lock:
+            self._is_open = False
+
+    def _mark_dismissed(self) -> None:
+        with self._lock:
+            self._suppressed = True
             self._is_open = False
 
     def _run_window(self, initial_payload: BreakCoachPayload) -> None:
@@ -214,6 +223,10 @@ class BreakCoachWindow:
             self._mark_closed()
             root.destroy()
 
+        def dismiss() -> None:
+            self._mark_dismissed()
+            root.destroy()
+
         def snooze() -> None:
             self._on_snooze_break()
             close_window()
@@ -223,7 +236,7 @@ class BreakCoachWindow:
             text=f"Snooze {initial_payload.snooze_minutes} min",
             command=snooze,
         ).pack(side="left")
-        ttk.Button(buttons, text="Close", command=close_window).pack(side="right")
+        ttk.Button(buttons, text="Dismiss", command=dismiss).pack(side="right")
 
         auto_started = {"value": False}
 
@@ -273,7 +286,7 @@ class BreakCoachWindow:
                 apply_payload(payload)
             root.after(200, drain_updates)
 
-        root.protocol("WM_DELETE_WINDOW", close_window)
+        root.protocol("WM_DELETE_WINDOW", dismiss)
         apply_payload(initial_payload)
         _show_centered(root, min_width=BREAK_WINDOW_MIN_WIDTH, min_height=BREAK_WINDOW_MIN_HEIGHT)
         root.after(200, drain_updates)

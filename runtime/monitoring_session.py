@@ -95,6 +95,7 @@ class SessionSnapshot:
     break_state: BreakState
     break_seconds_remaining: float | None
     next_break_due_seconds: float | None
+    break_duration_seconds: int
     break_steps: tuple[str, ...]
 
 
@@ -495,6 +496,7 @@ class MonitoringSession:
             break_state=break_state,
             break_seconds_remaining=break_seconds_remaining,
             next_break_due_seconds=next_break_due_seconds,
+            break_duration_seconds=self.settings.break_duration_seconds,
             break_steps=BREAK_STEPS,
         )
 
@@ -795,10 +797,10 @@ class MonitoringSession:
             pending_elapsed += max(0.0, now - self._break_last_tick_at)
         return max(0.0, self._break_interval_seconds() - pending_elapsed)
 
-    @staticmethod
-    def _break_message() -> str:
+    def _break_message(self) -> str:
         return (
-            "Time for a 60-second neck and shoulder reset: relax your shoulders, "
+            f"Time for a {self.settings.break_duration_seconds}-second neck and shoulder reset: "
+            "relax your shoulders, "
             "lightly tuck your chin, then look into the distance and blink."
         )
 

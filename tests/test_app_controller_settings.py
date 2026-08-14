@@ -163,6 +163,7 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
         "break_state": "idle",
         "break_seconds_remaining": None,
         "next_break_due_seconds": 1800.0,
+        "break_duration_seconds": 60,
         "break_steps": BREAK_STEPS,
     }
     values.update(overrides)

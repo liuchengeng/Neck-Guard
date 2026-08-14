@@ -34,6 +34,7 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
         "break_state": "idle",
         "break_seconds_remaining": None,
         "next_break_due_seconds": 1800.0,
+        "break_duration_seconds": 60,
         "break_steps": BREAK_STEPS,
     }
     values.update(overrides)
@@ -46,6 +47,12 @@ class PreviewBreakTests(unittest.TestCase):
         snapshot = make_snapshot(break_state="due", next_break_due_seconds=0.0)
 
         self.assertEqual(renderer._guidance_fill(snapshot), "#1E4F91")
+
+    def test_due_break_title_uses_configured_duration(self) -> None:
+        renderer = PreviewRenderer()
+        snapshot = make_snapshot(break_state="due", break_duration_seconds=90)
+
+        self.assertEqual(renderer._break_title(snapshot), "Time for a 90-second neck reset")
 
     def test_idle_guidance_mentions_next_break(self) -> None:
         renderer = PreviewRenderer()

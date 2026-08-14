@@ -6,6 +6,7 @@ from runtime.break_window import (
     BREAK_WINDOW_MIN_HEIGHT,
     BREAK_WINDOW_MIN_WIDTH,
     FALLBACK_BREAK_STEPS,
+    BreakCoachWindow,
     active_break_step_index,
     break_payload_from_snapshot,
     break_step_view_models,
@@ -34,6 +35,7 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
         "break_state": "active",
         "break_seconds_remaining": 60.0,
         "next_break_due_seconds": None,
+        "break_duration_seconds": 60,
         "break_steps": BREAK_STEPS,
     }
     values.update(overrides)
@@ -47,8 +49,12 @@ class BreakWindowTests(unittest.TestCase):
 
     def test_payload_uses_snapshot_and_settings(self) -> None:
         payload = break_payload_from_snapshot(
-            make_snapshot(break_state="due", break_seconds_remaining=None),
-            AppSettings(break_duration_seconds=90, break_snooze_minutes=15),
+            make_snapshot(
+                break_state="due",
+                break_seconds_remaining=None,
+                break_duration_seconds=90,
+            ),
+            AppSettings(break_duration_seconds=60, break_snooze_minutes=15),
         )
 
         self.assertEqual(payload.state, "due")
@@ -86,6 +92,17 @@ class BreakWindowTests(unittest.TestCase):
         self.assertEqual([row.index for row in rows], [1, 2, 3])
         self.assertEqual([row.text for row in rows], list(BREAK_STEPS))
         self.assertEqual([row.active for row in rows], [False, True, False])
+
+    def test_dismissed_window_stays_closed_until_break_state_resets(self) -> None:
+        window = BreakCoachWindow(on_start_break=lambda: None, on_snooze_break=lambda: None)
+        window._mark_dismissed()
+
+        window.show_or_update(make_snapshot(), AppSettings())
+
+        self.assertFalse(window._is_open)
+        self.assertTrue(window._suppressed)
+        window.close()
+        self.assertFalse(window._suppressed)
 
 
 if __name__ == "__main__":
