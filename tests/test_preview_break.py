@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import Mock
 
 from PIL import Image, ImageDraw
 
@@ -11,7 +12,7 @@ from runtime.preview_renderer import (
     PreviewStreamState,
     PreviewRenderer,
 )
-from vision.posture_monitor import CalibrationQuality, FrameAnalysis, ViewLandmarks
+from vision.posture_monitor import CalibrationQuality, FrameAnalysis, FrontMetrics, ViewLandmarks
 
 
 def make_snapshot(**overrides: object) -> SessionSnapshot:
@@ -116,6 +117,44 @@ class PreviewBreakTests(unittest.TestCase):
 
         self.assertEqual(status, "Adjust setup")
         self.assertEqual(fill, "#7A4A18")
+
+    def test_monitoring_displays_metrics_even_when_calibration_quality_is_not_ready(self) -> None:
+        renderer = PreviewRenderer()
+        analysis = FrameAnalysis(
+            role="front",
+            visible_side=None,
+            landmarks=ViewLandmarks(role="front", points={}, missing_points=()),
+            required_points_present=("left_shoulder", "right_shoulder"),
+            optional_points_present=(),
+            missing_required_points=(),
+            missing_optional_points=(),
+            readiness_reason="Recenter the camera before calibration.",
+            calibration_ready=False,
+            metrics=FrontMetrics(1.0, 2.0, 0.0, 0.01, 0.02),
+            message="",
+            calibration_quality=CalibrationQuality(
+                passed=False,
+                score=65.0,
+                issues=("Front view looks too side-on",),
+                guidance=("Recenter the camera before calibration.",),
+            ),
+        )
+        stream = PreviewStreamState("Front", "front", True, "dshow", None, analysis)
+
+        status, fill = renderer._stream_status(stream, calibration_gating=False)
+        draw = Mock()
+        renderer._draw_stream_summary(
+            draw,
+            stream,
+            0,
+            0,
+            600,
+            calibration_gating=False,
+        )
+
+        self.assertEqual(status, "Ready")
+        self.assertEqual(fill, "#23663F")
+        self.assertIn("Head tilt", draw.text.call_args_list[0].args[1])
 
 
 if __name__ == "__main__":

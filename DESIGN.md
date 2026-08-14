@@ -3,25 +3,25 @@ name: NeckGuard Desktop UI
 description: Compact Windows posture-coaching surfaces for preview, status, settings, and micro breaks.
 design_source: "Local catalog raycast/DESIGN.md, adapted for an existing Windows desktop utility"
 colors:
-  canvas: "#0B1016"
-  panel: "#121922"
-  panel_elevated: "#18222E"
-  border: "#344152"
+  canvas: "#0D1117"
+  panel: "#141A22"
+  panel_elevated: "#1B2028"
+  border: "#2A3240"
   text: "#F5F7FA"
-  text_muted: "#B8C4D1"
+  text_muted: "#9DB2BF"
   action: "#F5F7FA"
-  action_text: "#101418"
+  action_text: "#0D1117"
   stable: "#23663F"
-  warning: "#B87818"
-  alert: "#8C3030"
-  active: "#2563EB"
-  inactive: "#667085"
+  warning: "#7A4A18"
+  alert: "#8D2C2C"
+  active: "#1E4F91"
+  inactive: "#355C7D"
 typography:
   family: "Microsoft YaHei UI, Segoe UI, sans-serif"
-  title: "24px/1.2 regular"
-  heading: "18px/1.3 medium"
-  body: "16px/1.45 regular"
-  caption: "13px/1.4 regular"
+  title: "34px regular"
+  heading: "22px regular"
+  body: "19px regular"
+  caption: "16px regular"
 spacing:
   xs: 4
   sm: 8
@@ -29,11 +29,12 @@ spacing:
   lg: 16
   xl: 24
 rounded:
-  control: 8
-  panel: 12
+  control: 18
+  panel: 24
+  guidance: 26
   status: 999
 components:
-  primary_button: "light action surface, dark label, 8px radius"
+  primary_button: "light action surface, dark label, 18px radius"
   panel: "dark lifted surface with a 1px border"
   status_badge: "semantic fill with short state label"
   guidance: "one primary instruction followed by optional supporting text"

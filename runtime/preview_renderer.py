@@ -65,7 +65,12 @@ class PreviewRenderer:
         draw = ImageDraw.Draw(canvas)
 
         self._draw_header(draw, snapshot)
-        self._draw_stream_cards(canvas, draw, streams)
+        self._draw_stream_cards(
+            canvas,
+            draw,
+            streams,
+            calibration_gating=snapshot.mode in {"awaiting_calibration", "arming", "calibrating"},
+        )
         self._draw_guidance_card(draw, snapshot)
 
         return cv2.cvtColor(np.array(canvas), cv2.COLOR_RGB2BGR)
@@ -159,6 +164,8 @@ class PreviewRenderer:
         canvas: Image.Image,
         draw: ImageDraw.ImageDraw,
         streams: list[PreviewStreamState],
+        *,
+        calibration_gating: bool,
     ) -> None:
         for index, stream in enumerate(streams[:2]):
             x1 = CANVAS_PADDING + index * (FRAME_WIDTH + CARD_GAP)
@@ -176,7 +183,10 @@ class PreviewRenderer:
             title = "Front View" if stream.role == "front" else "Side View"
             draw.text((x1 + 18, y1 + 14), title, font=self._fonts["header"], fill="#F5F7FA")
 
-            status_text, status_fill = self._stream_status(stream)
+            status_text, status_fill = self._stream_status(
+                stream,
+                calibration_gating=calibration_gating,
+            )
             pill_width = self._text_size(draw, status_text, self._fonts["small"])[0] + 28
             pill_bounds = (x2 - pill_width - 18, y1 + 12, x2 - 18, y1 + 42)
             draw.rounded_rectangle(pill_bounds, radius=15, fill=status_fill)
@@ -190,7 +200,14 @@ class PreviewRenderer:
             frame_x = x1 + 16
             frame_y = y1 + 56
             canvas.paste(self._frame_image(stream), (frame_x, frame_y))
-            self._draw_stream_summary(draw, stream, x1 + 18, y1 + 420, x2 - 18)
+            self._draw_stream_summary(
+                draw,
+                stream,
+                x1 + 18,
+                y1 + 420,
+                x2 - 18,
+                calibration_gating=calibration_gating,
+            )
 
     def _draw_stream_summary(
         self,
@@ -199,6 +216,8 @@ class PreviewRenderer:
         x: int,
         y: int,
         max_x: int,
+        *,
+        calibration_gating: bool,
     ) -> None:
         analysis = stream.analysis
         if not stream.online:
@@ -209,7 +228,7 @@ class PreviewRenderer:
             draw.text((x, y), "Analyzing landmarks...", font=self._fonts["body"], fill="#9DB2BF")
             return
 
-        if not analysis.calibration_ready:
+        if calibration_gating and not analysis.calibration_ready:
             prefix = (
                 "Waiting for landmarks"
                 if analysis.missing_required_points
@@ -218,6 +237,18 @@ class PreviewRenderer:
             self._draw_wrapped_text(
                 draw,
                 f"{prefix}: {analysis.readiness_reason}",
+                (x, y),
+                max_width=max_x - x,
+                font=self._fonts["small"],
+                fill="#F0B429",
+                line_spacing=4,
+            )
+            return
+
+        if analysis.missing_required_points:
+            self._draw_wrapped_text(
+                draw,
+                f"Waiting for landmarks: {analysis.readiness_reason}",
                 (x, y),
                 max_width=max_x - x,
                 font=self._fonts["small"],
@@ -384,16 +415,28 @@ class PreviewRenderer:
         rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
         return Image.fromarray(rgb)
 
-    def _stream_status(self, stream: PreviewStreamState) -> tuple[str, str]:
+    def _stream_status(
+        self,
+        stream: PreviewStreamState,
+        *,
+        calibration_gating: bool = True,
+    ) -> tuple[str, str]:
         if not stream.online:
             return "Offline", "#5A2A2A"
         if stream.analysis is None:
             return "Analyzing", "#355C7D"
-        if stream.analysis.calibration_ready:
-            return "Ready", "#23663F"
-        if not stream.analysis.missing_required_points:
-            return "Adjust setup", "#7A4A18"
-        return "Waiting for landmarks", "#7A5A18"
+        analysis = stream.analysis
+        if calibration_gating:
+            if analysis.calibration_ready:
+                return "Ready", "#23663F"
+            if not analysis.missing_required_points:
+                return "Adjust setup", "#7A4A18"
+            return "Waiting for landmarks", "#7A5A18"
+        if analysis.missing_required_points:
+            return "Waiting for landmarks", "#7A5A18"
+        if analysis.metrics is None:
+            return "Analyzing", "#355C7D"
+        return "Ready", "#23663F"
 
     def _idle_guidance(self, snapshot: "SessionSnapshot") -> tuple[str, str, str]:
         if snapshot.mode == "waiting_cameras":
