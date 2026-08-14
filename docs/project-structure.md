@@ -24,7 +24,8 @@
 | Environment example | `.env.example` | Commit |
 | Virtual environment | `.venv/`, `venv/` | Ignore |
 | Python caches | `__pycache__/`, `*.pyc` | Ignore |
-| Packaging outputs | `build/`, `dist/`, `*.spec` | Ignore unless explicitly promoted |
+| Packaging work files | `%LOCALAPPDATA%\NeckGuard\build` | Generated, local-only, and outside the repository |
+| Packaging outputs | `dist/`, `*.spec`; legacy `build/` | Ignore unless explicitly promoted |
 | Desktop release | `Desktop\NeckGuard\`, `Desktop\NeckGuard.lnk` | Externally managed by `build_windows.ps1`; do not commit |
 | Tool caches and coverage output | `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `.coverage`, `coverage/`, `htmlcov/` | Ignore |
 | Local scratch | `.tmp/`, `scratch/`, `artifacts/`, `*.tmp` | Ignore |
@@ -89,7 +90,8 @@ Ignored local artifacts currently present on this machine include `.venv/`, `bui
 | `DESIGN.md` | Desktop UI rules | keep | already correct | Defines the compact utility-app visual language and accessibility constraints. |
 | `.github/` | Pull request and issue templates | keep | already correct | Project collaboration metadata. |
 | `.venv/` | Local dependency environment | ignore | already correct | Machine-local dependency directory. |
-| `build/`, `dist/`, `NeckGuard.spec` | PyInstaller generated output | ignore | already correct | Build artifacts are reproducible outputs and should not be committed by default. |
+| `%LOCALAPPDATA%\NeckGuard\build` | PyInstaller work files | external | fixed now | Generated outside the repository to avoid OneDrive locks. |
+| `dist/`, `NeckGuard.spec`, legacy `build/` | PyInstaller generated output | ignore | already correct | Repository-local build artifacts are reproducible outputs and should not be committed by default. |
 | `__pycache__/` and nested cache folders | Python runtime cache | ignore | already correct | Generated caches; deletion needs approval because they are local artifacts. |
 | `.tmp/`, `scratch/`, `artifacts/` | Local scratch or generated output holding areas | ignore | fixed now | Prevents future temporary work from polluting Git status. |
 

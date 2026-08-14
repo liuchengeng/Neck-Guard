@@ -41,7 +41,7 @@ Deliver the coherent desktop UI redesign as a verified Windows package and keep 
 ## Risks
 
 - Full runtime validation needs Windows desktop APIs, two cameras, and MediaPipe dependencies.
-- Packaging validation can be slow and writes large ignored output to `build/` and `dist/`.
+- Packaging validation can be slow and writes generated work files outside the repository to `%LOCALAPPDATA%\NeckGuard\build`, plus ignored distributable output to `dist/`.
 - The current repository has ignored local build and cache artifacts that should not be moved or deleted without approval.
 
 ## Next Decision

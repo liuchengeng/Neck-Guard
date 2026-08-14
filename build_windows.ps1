@@ -8,6 +8,7 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $venvPython = Join-Path $projectRoot ".venv\Scripts\python.exe"
 $python = if (Test-Path $venvPython) { $venvPython } else { "python" }
+$pyInstallerWorkPath = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "NeckGuard\build"
 
 function Assert-DesktopChild {
     param(
@@ -253,6 +254,7 @@ try {
     & $python -m PyInstaller `
         -y `
         --clean `
+        --workpath "$pyInstallerWorkPath" `
         --noconsole `
         --onedir `
         --name NeckGuard `
