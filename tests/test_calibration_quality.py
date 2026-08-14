@@ -111,6 +111,28 @@ class CalibrationQualityTests(unittest.TestCase):
             quality.guidance,
         )
 
+    def test_side_quality_accepts_neutral_ear_over_shoulder_geometry(self) -> None:
+        analyzer = build_analyzer("side")
+        points = {
+            "left_eye_outer": LandmarkPoint(390.0, 170.0),
+            "chin_center": LandmarkPoint(440.0, 240.0),
+            "left_ear": LandmarkPoint(260.0, 175.0),
+            "left_shoulder": LandmarkPoint(260.0, 350.0),
+        }
+        metrics = analyzer._compute_side_metrics(points, "left")
+
+        quality = analyzer._calibration_quality(
+            frame_shape=FRAME_SHAPE,
+            points=points,
+            visible_side="left",
+            required_points=analyzer._required_points("left"),
+            missing_required_points=(),
+            metrics=metrics,
+        )
+
+        self.assertTrue(quality.passed)
+        self.assertEqual(quality.issues, ())
+
     def test_quality_rejects_required_points_near_frame_edge(self) -> None:
         analyzer = build_analyzer("front")
         points = {

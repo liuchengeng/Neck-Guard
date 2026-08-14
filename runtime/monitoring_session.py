@@ -3,33 +3,37 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal, Optional
 
 import numpy as np
 
 from camera.capture import CameraCapture
+from runtime.calibration import ArmingSession, CalibrationSession, calibration_ready
 from runtime.guidance import GuidanceHint, build_guidance_hint
 from runtime.metrics_logger import MetricsLogger
+from runtime.posture_alerts import (
+    THRESHOLD_RULES,
+    PostureAlertTracker,
+    classify_deviation_levels,
+    effective_threshold,
+    evaluate_deviations,
+)
 from runtime.preview_renderer import PreviewRenderer, PreviewStreamState, WINDOW_NAME
 from utils.settings_store import AppSettings
 from vision.posture_monitor import (
     CameraRole,
     ConfiguredVisibleSide,
     FrameAnalysis,
-    FrontMetrics,
     PostureAnalyzer,
     PostureBaseline,
-    SideMetrics,
     VisibleSide,
-    median_metrics,
 )
 
 LOGGER = logging.getLogger(__name__)
 
 TRACKING_LOST_TIMEOUT_SECONDS = 1.0
 CONTROL_LOOP_SECONDS = 0.05
-WARNING_THRESHOLD_RATIO = 0.75
 METRICS_LOG_INTERVAL_SECONDS = 1.0
 BREAK_STEPS = (
     "Relax your shoulders and let them drop.",
@@ -38,32 +42,6 @@ BREAK_STEPS = (
 )
 BREAK_SUPPRESSED_MODES = {"arming", "calibrating"}
 BreakState = Literal["disabled", "idle", "due", "active", "snoozed"]
-SENSITIVITY_THRESHOLD_SCALE = {
-    "low": 1.5,
-    "normal": 1.2,
-    "high": 0.9,
-}
-
-FRONT_THRESHOLDS = {
-    "head_tilt_deg": {"threshold": 5.0, "mode": "abs"},
-    "shoulder_slope_deg": {"threshold": 4.0, "mode": "abs"},
-    "trunk_lateral_deg": {"threshold": 4.0, "mode": "abs"},
-    "head_lateral_shift_ratio": {"threshold": 0.05, "mode": "abs"},
-    "shoulder_raise_ratio": {"threshold": 0.06, "mode": "decrease"},
-}
-SIDE_THRESHOLDS = {
-    "craniovertebral_angle_deg": {"threshold": 5.0, "mode": "decrease"},
-    "head_pitch_deg": {"threshold": 7.0, "mode": "abs"},
-    "trunk_forward_deg": {"threshold": 5.0, "mode": "abs"},
-    "forward_head_ratio": {"threshold": 0.08, "mode": "increase"},
-    "chin_forward_ratio": {"threshold": 0.12, "mode": "increase"},
-    "neck_compaction_ratio": {"threshold": 0.12, "mode": "decrease"},
-}
-THRESHOLD_RULES = {
-    f"front.{name}": rule for name, rule in FRONT_THRESHOLDS.items()
-} | {
-    f"side.{name}": rule for name, rule in SIDE_THRESHOLDS.items()
-}
 METRIC_LABELS = {
     "front.head_tilt_deg": "Head tilt",
     "front.shoulder_slope_deg": "Uneven shoulders",
@@ -77,29 +55,6 @@ METRIC_LABELS = {
     "side.chin_forward_ratio": "Chin poking forward",
     "side.neck_compaction_ratio": "Raised or tense shoulders",
 }
-
-
-def effective_threshold(metric_key: str, sensitivity: str) -> float:
-    scale = SENSITIVITY_THRESHOLD_SCALE.get(sensitivity, SENSITIVITY_THRESHOLD_SCALE["normal"])
-    return float(THRESHOLD_RULES[metric_key]["threshold"]) * scale
-
-
-def classify_deviation_levels(
-    deviations: dict[str, float],
-    sensitivity: str,
-) -> tuple[dict[str, float], dict[str, float]]:
-    abnormalities = {
-        key: deviation
-        for key, deviation in deviations.items()
-        if deviation > effective_threshold(key, sensitivity)
-    }
-    warnings = {
-        key: deviation
-        for key, deviation in deviations.items()
-        if deviation > effective_threshold(key, sensitivity) * WARNING_THRESHOLD_RATIO
-    }
-    return abnormalities, warnings
-
 
 @dataclass(frozen=True)
 class NotificationEvent:
@@ -141,22 +96,6 @@ class SessionSnapshot:
     break_seconds_remaining: float | None
     next_break_due_seconds: float | None
     break_steps: tuple[str, ...]
-
-
-@dataclass
-class CalibrationSession:
-    started_at: float
-    total_samples: int = 0
-    valid_samples: int = 0
-    unstable_since: float | None = None
-    front_samples: list[FrontMetrics] = field(default_factory=list)
-    side_samples: list[SideMetrics] = field(default_factory=list)
-
-
-@dataclass
-class ArmingSession:
-    started_at: float
-    ready_since: float | None = None
 
 
 @dataclass
@@ -309,6 +248,10 @@ class AnalysisWorker:
         with self._lock:
             return self._analysis
 
+    def snapshot_with_frame_id(self) -> tuple[FrameAnalysis | None, int]:
+        with self._lock:
+            return self._analysis, self._last_frame_id
+
     def render(self, frame: np.ndarray, analysis: FrameAnalysis | None) -> np.ndarray:
         if analysis is None:
             return frame.copy()
@@ -366,9 +309,8 @@ class MonitoringSession:
         self._calibration: CalibrationSession | None = None
         self._tracking_lost_since: float | None = None
         self._monitoring_started_at: float | None = None
-        self._metric_active_since: dict[str, float] = {}
-        self._metric_last_reminder_at: dict[str, float] = {}
-        self._metric_recovered_since: dict[str, float] = {}
+        self._analysis_frame_ids: dict[CameraRole, int] = {"front": -1, "side": -1}
+        self._alert_tracker = PostureAlertTracker()
         self._current_alert_message: str | None = None
         self._current_alert_until = 0.0
         self._primary_guidance: GuidanceHint | None = None
@@ -416,12 +358,14 @@ class MonitoringSession:
             self._calibration = None
             self._mode = "arming"
             self._status_message = "Waiting for both views to stabilize before calibration."
+            self._tracking_lost_since = None
             self._clear_alert_runtime()
             self._set_guidance(None, None, "normal")
 
     def set_paused(self, paused: bool) -> None:
         with self._lock:
             self._paused = paused
+            self._tracking_lost_since = None
             self._clear_alert_runtime()
             if paused:
                 self._break_last_tick_at = None
@@ -677,13 +621,19 @@ class MonitoringSession:
             streams = self._current_streams()
             front_capture = streams[0].capture.snapshot()
             side_capture = streams[1].capture.snapshot()
+            front_analysis, front_analysis_frame_id = streams[0].analysis.snapshot_with_frame_id()
+            side_analysis, side_analysis_frame_id = streams[1].analysis.snapshot_with_frame_id()
             analyses = {
-                "front": streams[0].analysis.snapshot(),
-                "side": streams[1].analysis.snapshot(),
+                "front": front_analysis,
+                "side": side_analysis,
             }
             all_streams_online = front_capture.online and side_capture.online
 
             with self._lock:
+                self._analysis_frame_ids = {
+                    "front": front_analysis_frame_id,
+                    "side": side_analysis_frame_id,
+                }
                 self._update_connectivity(all_streams_online)
                 if self._paused:
                     self._mode = "paused"
@@ -912,16 +862,9 @@ class MonitoringSession:
     ) -> None:
         assert self._calibration is not None
 
-        self._calibration.total_samples += 1
+        self._calibration.record_new_pair(analyses, self._analysis_frame_ids)
         if self._calibration_ready(analyses):
             self._calibration.unstable_since = None
-            self._calibration.valid_samples += 1
-            front_metrics = analyses["front"].metrics if analyses["front"] is not None else None
-            side_metrics = analyses["side"].metrics if analyses["side"] is not None else None
-            if isinstance(front_metrics, FrontMetrics):
-                self._calibration.front_samples.append(front_metrics)
-            if isinstance(side_metrics, SideMetrics):
-                self._calibration.side_samples.append(side_metrics)
         else:
             if self._calibration.unstable_since is None:
                 self._calibration.unstable_since = now
@@ -960,23 +903,11 @@ class MonitoringSession:
         if elapsed < self.settings.calibration_duration_seconds:
             return
 
-        valid_ratio = (
-            self._calibration.valid_samples / self._calibration.total_samples
-            if self._calibration.total_samples
-            else 0.0
-        )
-        enough_samples = (
-            self._calibration.valid_samples >= self.settings.calibration_min_valid_samples
-            and len(self._calibration.front_samples) >= self.settings.calibration_min_valid_samples
-            and len(self._calibration.side_samples) >= self.settings.calibration_min_valid_samples
-            and valid_ratio >= self.settings.calibration_min_valid_ratio
-        )
+        valid_ratio = self._calibration.valid_ratio
+        enough_samples = self._calibration.has_enough_samples(self.settings)
 
         if enough_samples:
-            self._baseline = PostureBaseline(
-                front=median_metrics(self._calibration.front_samples),
-                side=median_metrics(self._calibration.side_samples),
-            )
+            self._baseline = self._calibration.build_baseline()
             self._mode = "monitoring"
             self._monitoring_started_at = now
             self._status_message = "Calibration complete. Starting posture monitoring."
@@ -1046,8 +977,7 @@ class MonitoringSession:
         if not self._required_views_tracked(analyses):
             if self._tracking_lost_since is None:
                 self._tracking_lost_since = now
-                self._current_alert_message = None
-                self._current_alert_until = 0.0
+                self._clear_alert_runtime()
 
             if now - self._tracking_lost_since >= TRACKING_LOST_TIMEOUT_SECONDS:
                 self._status_message = (
@@ -1068,7 +998,7 @@ class MonitoringSession:
             self._set_guidance(None, None, "normal")
             return
 
-        deviations = self._evaluate_deviations(analyses, self._baseline)
+        deviations = evaluate_deviations(analyses, self._baseline)
         abnormalities, warnings = classify_deviation_levels(deviations, self.settings.sensitivity)
 
         primary_guidance, secondary_guidance, guidance_level = self._select_guidance(
@@ -1094,87 +1024,40 @@ class MonitoringSession:
         now: float,
         abnormalities: dict[str, float],
     ) -> None:
-        for metric_key in THRESHOLD_RULES:
-            if metric_key in abnormalities:
-                self._metric_recovered_since.pop(metric_key, None)
-                active_since = self._metric_active_since.setdefault(metric_key, now)
-                if now - active_since < self.settings.alert_trigger_seconds:
-                    continue
-
-                last_reminder = self._metric_last_reminder_at.get(metric_key)
-                if last_reminder is None or now - last_reminder >= self.settings.alert_repeat_seconds:
-                    self._metric_last_reminder_at[metric_key] = now
-                    self._mode = "alerting"
-                    self._current_alert_message = self._alert_message(metric_key)
-                    self._current_alert_until = now + self.settings.alert_cooldown_seconds
-                    message = self._current_alert_message
-                    self._queue_notification(
-                        "NeckGuard Posture Alert",
-                        message,
-                        "alert",
-                        True,
-                    )
-                    self._log_diagnostic(
-                        "posture_alert",
-                        {
-                            "metric_key": metric_key,
-                            "message": message,
-                            "sensitivity": self.settings.sensitivity,
-                        },
-                    )
-            else:
-                self._metric_active_since.pop(metric_key, None)
-                if metric_key in self._metric_last_reminder_at:
-                    recovered_since = self._metric_recovered_since.setdefault(metric_key, now)
-                    if now - recovered_since >= self.settings.recovery_reset_seconds:
-                        self._metric_last_reminder_at.pop(metric_key, None)
-                        self._metric_recovered_since.pop(metric_key, None)
-
-        if self._current_alert_message is not None and now >= self._current_alert_until:
-            self._current_alert_message = None
-            if self._mode == "alerting":
-                self._mode = "monitoring"
-
-    def _evaluate_deviations(
-        self,
-        analyses: dict[CameraRole, FrameAnalysis | None],
-        baseline: PostureBaseline,
-    ) -> dict[str, float]:
-        front_metrics = analyses["front"].metrics if analyses["front"] is not None else None
-        side_metrics = analyses["side"].metrics if analyses["side"] is not None else None
-        front_values = (
-            {f"front.{name}": value for name, value in front_metrics.as_dict().items()}
-            if front_metrics is not None
-            else {}
+        update = self._alert_tracker.update(
+            now,
+            abnormalities,
+            trigger_seconds=self.settings.alert_trigger_seconds,
+            repeat_seconds=self.settings.alert_repeat_seconds,
+            recovery_seconds=self.settings.recovery_reset_seconds,
+            cooldown_seconds=self.settings.alert_cooldown_seconds,
         )
-        side_values = (
-            {f"side.{name}": value for name, value in side_metrics.as_dict().items()}
-            if side_metrics is not None
-            else {}
+        for metric_key in update.triggered_metrics:
+            self._mode = "alerting"
+            message = self._alert_message(metric_key)
+            self._queue_notification(
+                "NeckGuard Posture Alert",
+                message,
+                "alert",
+                True,
+            )
+            self._log_diagnostic(
+                "posture_alert",
+                {
+                    "metric_key": metric_key,
+                    "message": message,
+                    "sensitivity": self.settings.sensitivity,
+                },
+            )
+
+        self._current_alert_message = (
+            self._alert_message(update.current_metric)
+            if update.current_metric is not None
+            else None
         )
-        current_values = front_values | side_values
-        baseline_values = {
-            f"front.{name}": value for name, value in baseline.front.as_dict().items()
-        } | {
-            f"side.{name}": value for name, value in baseline.side.as_dict().items()
-        }
-
-        deviations: dict[str, float] = {}
-        for key in current_values.keys() & baseline_values.keys():
-            current_value = current_values[key]
-            baseline_value = baseline_values[key]
-            rule = THRESHOLD_RULES[key]
-            if rule["mode"] == "decrease":
-                deviation = baseline_value - current_value
-            elif rule["mode"] == "increase":
-                deviation = current_value - baseline_value
-            else:
-                deviation = abs(current_value - baseline_value)
-
-            if deviation > 0:
-                deviations[key] = deviation
-
-        return deviations
+        self._current_alert_until = update.current_until
+        if self._current_alert_message is None and self._mode == "alerting":
+            self._mode = "monitoring"
 
     def _log_metrics_if_due(
         self,
@@ -1254,7 +1137,7 @@ class MonitoringSession:
         return candidate_score > current_score
 
     def _calibration_ready(self, analyses: dict[CameraRole, FrameAnalysis | None]) -> bool:
-        return all(analysis is not None and analysis.calibration_ready for analysis in analyses.values())
+        return calibration_ready(analyses)
 
     def _required_views_tracked(self, analyses: dict[CameraRole, FrameAnalysis | None]) -> bool:
         return all(
@@ -1374,10 +1257,7 @@ class MonitoringSession:
             LOGGER.exception("Failed to write metrics diagnostic event")
 
     def _clear_alert_runtime(self) -> None:
-        self._tracking_lost_since = None
-        self._metric_active_since.clear()
-        self._metric_last_reminder_at.clear()
-        self._metric_recovered_since.clear()
+        self._alert_tracker.reset()
         self._current_alert_message = None
         self._current_alert_until = 0.0
 

@@ -719,29 +719,15 @@ class PostureAnalyzer:
             return 50.0
 
         eye = points[f"{visible_side}_eye_outer"]
-        ear = points[f"{visible_side}_ear"]
-        shoulder = points[f"{visible_side}_shoulder"]
         chin = points["chin_center"]
-        neck_height = max(abs(ear.y - shoulder.y), 1.0)
         face_height = max(abs(chin.y - eye.y), 1.0)
-        neck_horizontal_ratio = abs(ear.x - shoulder.x) / neck_height
+        profile_face_ratio = abs(chin.x - eye.x) / face_height
         score_penalty = 0.0
 
-        cva = metrics.craniovertebral_angle_deg
-        if cva is None or cva < 20.0 or cva > 85.0:
-            issues.append("Side view angle is unreliable")
-            guidance.append("Rotate the side camera to a true side view of your ear, chin, and shoulder.")
-            score_penalty += 35.0
-
-        if neck_horizontal_ratio < 0.12:
+        if profile_face_ratio < 0.18:
             issues.append("Side view looks too front-facing")
             guidance.append("Move the side camera closer to 90 degrees from the front camera.")
             score_penalty += 35.0
-
-        if metrics.chin_forward_ratio is not None and metrics.chin_forward_ratio < 0.25:
-            issues.append("Side view face-to-shoulder geometry is too compressed")
-            guidance.append("Move the side camera so the chin sits clearly in front of the shoulder.")
-            score_penalty += 25.0
 
         opposite_side = "right" if visible_side == "left" else "left"
         opposite_eye = points.get(f"{opposite_side}_eye_outer")
