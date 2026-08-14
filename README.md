@@ -143,10 +143,10 @@ Desktop/NeckGuard.lnk
 
 - The app starts in the system tray by default.
 - The preview window opens automatically when the app starts.
-- A clear always-on-top desktop status badge stays near the right side of the screen: green is stable, yellow means check posture, red means adjust now, blue means calibration or micro break, and gray means waiting, paused, or offline.
+- A clear always-on-top desktop status badge stays near the right side of the screen: green is stable, amber means waiting, offline, or check posture, red means adjust now, blue means calibration or micro break, and gray means paused.
 - Drag the status badge to move it. Double-click it to reopen the preview.
 - The status badge periodically refreshes its topmost layer so it can stay visible over normal desktop apps and many borderless-window games. Exclusive fullscreen games can still hide desktop overlays; use borderless windowed mode when you need the badge during gameplay.
-- Click `Start Calibration` in the preview header or press `C` while the preview window is focused to calibrate.
+- Click `Start Calibration` in the preview header or press `C` while the preview window is focused to calibrate. The action is available only when both cameras are online.
 - Calibration starts only after both views pass landmark and camera setup checks. If a camera angle, framing, or upright pose is unreliable, the preview shows `Adjust setup` with a concrete fix.
 - If you temporarily leave the camera view after calibration, monitoring waits for landmarks to return and keeps the current baseline.
 - Double-click the tray icon to reopen the preview window after closing it.
@@ -154,6 +154,7 @@ Desktop/NeckGuard.lnk
 - The default full-alert trigger duration is `3.0` seconds.
 - Sensitivity supports `low`, `normal`, and `high`; `normal` is now more forgiving than the initial baseline, `high` is more sensitive, and `low` is the most conservative.
 - The side camera visible side can be set to `auto`, `left`, or `right`; `auto` is the default. Changing it requires recalibration.
+- Front and side camera indices can be changed in Settings. They must be different; saving restarts both camera streams and requires recalibration.
 - Break reminders are enabled by default every `30` minutes. When due, a `NeckGuard Break` popup opens automatically, starts the configured countdown, highlights the three follow-along actions, and offers a `10` minute snooze. Dismissing the popup keeps it closed for that reminder; snoozing schedules the next reminder.
 - The preview window prioritizes coaching guidance over raw debug output.
 
@@ -165,7 +166,7 @@ Desktop/NeckGuard.lnk
 - Model cache: `%LOCALAPPDATA%\NeckGuard\models`
 - Bundled model files: `utils/config/*.task`
 
-The posture baseline is kept only in the current process memory. Restarting the app, moving a camera, or changing the side-view setting requires recalibration. Temporarily leaving the camera view does not clear the baseline.
+The posture baseline is kept only in the current process memory. Restarting the app, moving a camera, changing a camera index, or changing the side-view setting requires recalibration. Temporarily leaving the camera view does not clear the baseline.
 
 Metrics diagnostics record timestamps, posture metrics, deviations, warning or alert causes, break reminder events, calibration quality issues, and calibration outcomes. They do not save images or video frames. The JSONL log rotates at 10 MB and keeps three backups.
 

@@ -88,6 +88,7 @@ Use Segoe UI first for native Windows rhythm and Microsoft YaHei UI as the CJK-c
 - Keep primary and secondary actions on the same bottom edge in task windows.
 - Long status and recovery text must clip or wrap before reaching controls.
 - Fixed-size windows must remain usable at Windows display scaling above 100 percent.
+- Scale the preview canvas, typography, and pointer hit targets together using the active Windows DPI. Do not leave the OpenCV preview at raw 96-DPI dimensions.
 
 ## Components
 
@@ -109,6 +110,7 @@ Use Segoe UI first for native Windows rhythm and Microsoft YaHei UI as the CJK-c
 ## Accessibility
 
 - Pair every semantic color with text.
+- Reserve green for a ready or stable state. Waiting and offline states use amber; calibration uses blue.
 - Preserve visible keyboard focus in Tk controls.
 - Keep primary controls at least 36px high and avoid text below 13px.
 - Do not place essential instructions only inside camera imagery.
