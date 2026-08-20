@@ -1,25 +1,25 @@
 ---
 name: NeckGuard Focus Console
 description: A compact dark Windows posture workspace where live camera evidence and the next action carry the hierarchy.
-design_source: "Local catalog raycast/DESIGN.md, adapted for a Windows dual-camera utility"
+design_source: "Approved local neckguard-simple-ui reference, implemented as a native OpenCV/Pillow desktop surface"
 colors:
-  canvas: "#07080A"
-  surface: "#0D0D0D"
-  surface_elevated: "#101111"
-  surface_active: "#18191A"
-  border: "#242728"
-  border_strong: "#343638"
-  text: "#F4F4F6"
-  text_body: "#CDCDCD"
-  text_muted: "#9C9C9D"
-  text_disabled: "#6A6B6C"
+  canvas: "#090C10"
+  surface: "#0F141A"
+  surface_elevated: "#151B22"
+  surface_active: "#151B22"
+  border: "#28323D"
+  border_strong: "#3A4653"
+  text: "#F3F6F8"
+  text_body: "#C8D0D8"
+  text_muted: "#8793A0"
+  text_disabled: "#62707E"
   action: "#FFFFFF"
-  action_text: "#000000"
-  stable: "#59D499"
-  warning: "#FFC533"
+  action_text: "#06090D"
+  stable: "#55D69B"
+  warning: "#F4BC43"
   alert: "#FF6161"
-  active: "#57C1FF"
-  inactive: "#6A6B6C"
+  active: "#62B8FF"
+  inactive: "#62707E"
 typography:
   family: "Segoe UI, Microsoft YaHei UI, sans-serif"
   title: "28px/1.15 semibold"
@@ -83,6 +83,7 @@ Use Segoe UI first for native Windows rhythm and Microsoft YaHei UI as the CJK-c
 ## Layout And Density
 
 - Use the 4, 8, 12, 16, 24, and 32 pixel spacing scale.
+- Use the approved 1440 x 900 logical-pixel preview grid: 32px side gutters, a 78px command bar, a 610px dual-camera workspace, and a 118px action dock.
 - Keep the preview close to a 16:9 desktop footprint and reduce unused chrome around frames.
 - Align the two camera rails, frame edges, and metric baselines.
 - Keep primary and secondary actions on the same bottom edge in task windows.

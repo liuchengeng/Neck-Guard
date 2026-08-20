@@ -84,6 +84,8 @@ class SessionSnapshot:
     all_streams_online: bool
     front_online: bool
     side_online: bool
+    front_camera_index: int
+    side_camera_index: int
     front_backend: str
     side_backend: str
     front_analysis: FrameAnalysis | None
@@ -97,6 +99,8 @@ class SessionSnapshot:
     next_break_due_seconds: float | None
     break_duration_seconds: int
     break_steps: tuple[str, ...]
+    calibration_duration_seconds: float
+    calibration_seconds_remaining: float | None
 
 
 @dataclass
@@ -505,6 +509,13 @@ class MonitoringSession:
             break_state = self._break_state
             break_seconds_remaining = self._break_seconds_remaining(now)
             next_break_due_seconds = self._next_break_due_seconds(now)
+            calibration_seconds_remaining = None
+            if mode == "calibrating" and self._calibration is not None:
+                calibration_seconds_remaining = max(
+                    0.0,
+                    self.settings.calibration_duration_seconds
+                    - (now - self._calibration.started_at),
+                )
 
         tray_state = self._tray_state(
             mode=mode,
@@ -520,6 +531,8 @@ class MonitoringSession:
             all_streams_online=front_capture.online and side_capture.online,
             front_online=front_capture.online,
             side_online=side_capture.online,
+            front_camera_index=self.settings.front_camera_index,
+            side_camera_index=self.settings.side_camera_index,
             front_backend=front_capture.backend_name,
             side_backend=side_capture.backend_name,
             front_analysis=front_analysis,
@@ -533,6 +546,8 @@ class MonitoringSession:
             next_break_due_seconds=next_break_due_seconds,
             break_duration_seconds=self.settings.break_duration_seconds,
             break_steps=BREAK_STEPS,
+            calibration_duration_seconds=self.settings.calibration_duration_seconds,
+            calibration_seconds_remaining=calibration_seconds_remaining,
         )
 
     def drain_notifications(self) -> list[NotificationEvent]:

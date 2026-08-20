@@ -29,6 +29,8 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
         "all_streams_online": True,
         "front_online": True,
         "side_online": True,
+        "front_camera_index": 1,
+        "side_camera_index": 0,
         "front_backend": "dshow",
         "side_backend": "dshow",
         "front_analysis": None,
@@ -42,6 +44,8 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
         "next_break_due_seconds": 1800.0,
         "break_duration_seconds": 60,
         "break_steps": BREAK_STEPS,
+        "calibration_duration_seconds": 5.0,
+        "calibration_seconds_remaining": None,
     }
     values.update(overrides)
     return SessionSnapshot(**values)
@@ -51,8 +55,27 @@ class PreviewBreakTests(unittest.TestCase):
     def test_calibration_button_is_in_the_bottom_action_bar(self) -> None:
         _, y1, _, y2 = CALIBRATION_BUTTON_BOUNDS
 
-        self.assertGreaterEqual(y1, CANVAS_HEIGHT - 20 - GUIDANCE_HEIGHT)
-        self.assertLessEqual(y2, CANVAS_HEIGHT - 20)
+        self.assertGreaterEqual(y1, CANVAS_HEIGHT - 30 - GUIDANCE_HEIGHT)
+        self.assertLessEqual(y2, CANVAS_HEIGHT - 30)
+
+    def test_simple_ui_uses_the_approved_canvas_and_button_grid(self) -> None:
+        self.assertEqual((CANVAS_WIDTH, CANVAS_HEIGHT), (1440, 900))
+        self.assertEqual(CALIBRATION_BUTTON_BOUNDS, (1198, 788, 1388, 834))
+
+    def test_calibration_progress_uses_real_remaining_time(self) -> None:
+        renderer = PreviewRenderer()
+        snapshot = make_snapshot(
+            mode="calibrating",
+            calibration_duration_seconds=5.0,
+            calibration_seconds_remaining=2.5,
+        )
+        image = Image.new("RGB", (100, 10))
+        draw = ImageDraw.Draw(image)
+
+        renderer._draw_calibration_progress(draw, snapshot, x1=0, y2=9, x2=100)
+
+        self.assertEqual(image.getpixel((50, 8)), (98, 184, 255))
+        self.assertEqual(image.getpixel((75, 8)), (0, 0, 0))
 
     def test_preview_scales_canvas_and_calibration_hit_target_together(self) -> None:
         renderer = PreviewRenderer(display_scale=1.5)
@@ -110,11 +133,11 @@ class PreviewBreakTests(unittest.TestCase):
 
         self.assertEqual(footer, "Next micro break in about 10 min.")
 
-    def test_long_header_status_is_clipped_before_calibration_button(self) -> None:
+    def test_long_header_status_is_clipped_before_camera_health(self) -> None:
         renderer = PreviewRenderer()
         draw = ImageDraw.Draw(Image.new("RGB", (900, 160)))
         max_width = HEADER_TEXT_MAX_X - HEADER_TEXT_X - 18
-        long_status = (
+        long_status = 2 * (
             "Preparing calibration | Front view: Missing required points: "
             "Left eye outer, Right eye outer, chin, side view missing required points"
         )

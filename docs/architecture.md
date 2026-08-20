@@ -40,7 +40,7 @@ NeckGuard is a Python Windows desktop app. `app.py` starts a single-instance pro
 10. When a micro break is due, the break coach popup opens automatically, starts the configured break countdown without a second system notification, highlights the current action, and closes after the break is dismissed, snoozed, completed, or no longer active. Dismissal is remembered until that reminder state resets.
 11. Double-clicking the tray icon invokes the default `Open Preview` action without hiding an already visible preview.
 12. Clicking the preview action-bar button or pressing `C` in the focused preview window requests calibration only when both cameras are online. Otherwise the disabled control names the missing prerequisite.
-13. The preview thread renders annotated frames and guidance through OpenCV. Its canvas, typography, and pointer hit targets scale together with the active Windows DPI. Preview, settings, break coach, and desktop badge styling share the tokens in `runtime/ui_theme.py`.
+13. The preview thread renders annotated frames and guidance through OpenCV on the approved 1440 x 900 logical-pixel grid. The session snapshot supplies camera indices plus calibration duration and remaining time so the command bar, duration-labelled action, and progress line reflect runtime state. Canvas, typography, and pointer hit targets scale together with the active Windows DPI. Preview, settings, break coach, and desktop badge styling share the tokens in `runtime/ui_theme.py`.
 
 ## State And Data Flow
 

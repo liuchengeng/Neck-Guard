@@ -24,6 +24,8 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
         "all_streams_online": True,
         "front_online": True,
         "side_online": True,
+        "front_camera_index": 1,
+        "side_camera_index": 0,
         "front_backend": "dshow",
         "side_backend": "dshow",
         "front_analysis": None,
@@ -37,6 +39,8 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
         "next_break_due_seconds": None,
         "break_duration_seconds": 60,
         "break_steps": BREAK_STEPS,
+        "calibration_duration_seconds": 5.0,
+        "calibration_seconds_remaining": None,
     }
     values.update(overrides)
     return SessionSnapshot(**values)

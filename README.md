@@ -146,7 +146,7 @@ Desktop/NeckGuard.lnk
 - A clear always-on-top desktop status badge stays near the right side of the screen: green is stable, amber means waiting, offline, or check posture, red means adjust now, blue means calibration or micro break, and gray means paused.
 - Drag the status badge to move it. Double-click it to reopen the preview.
 - The status badge periodically refreshes its topmost layer so it can stay visible over normal desktop apps and many borderless-window games. Exclusive fullscreen games can still hide desktop overlays; use borderless windowed mode when you need the badge during gameplay.
-- Click `Start Calibration` in the bottom action bar or press `C` while the preview window is focused to calibrate. The action is available only when both cameras are online.
+- Click the duration-labelled calibration action, such as `Start 5s calibration`, in the bottom action bar or press `C` while the preview window is focused. The action is available only when both cameras are online, and the dock shows the live remaining time and progress during calibration.
 - Calibration starts only after both views pass landmark and camera setup checks. If a camera angle, framing, or upright pose is unreliable, the preview shows `Adjust setup` with a concrete fix.
 - If you temporarily leave the camera view after calibration, monitoring waits for landmarks to return and keeps the current baseline.
 - Double-click the tray icon to reopen the preview window after closing it.

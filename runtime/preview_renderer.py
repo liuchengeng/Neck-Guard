@@ -33,23 +33,27 @@ if TYPE_CHECKING:
 
 WINDOW_NAME = "NeckGuard Preview"
 
-CANVAS_PADDING = 20
-HEADER_HEIGHT = 74
-FRAME_WIDTH = 606
-FRAME_HEIGHT = 368
-CARD_HEIGHT = 492
-CARD_GAP = 16
-GUIDANCE_HEIGHT = 112
+CANVAS_WIDTH = 1440
+CANVAS_HEIGHT = 900
+CANVAS_PADDING = 32
+CANVAS_PADDING_TOP = 28
+CANVAS_PADDING_BOTTOM = 30
+HEADER_HEIGHT = 78
+FRAME_WIDTH = 681
+FRAME_HEIGHT = 486
+CARD_HEIGHT = 610
+CARD_GAP = 14
+GUIDANCE_HEIGHT = 118
 STREAM_HEADER_HEIGHT = 54
 ACTION_BUTTON_WIDTH = 190
 ACTION_BUTTON_HEIGHT = 46
-CANVAS_WIDTH = CANVAS_PADDING * 2 + FRAME_WIDTH * 2 + CARD_GAP
-CANVAS_HEIGHT = CANVAS_PADDING * 3 + HEADER_HEIGHT + CARD_HEIGHT + GUIDANCE_HEIGHT
-ACTION_BAR_TOP = CANVAS_HEIGHT - CANVAS_PADDING - GUIDANCE_HEIGHT
+HEADER_BOTTOM = CANVAS_PADDING_TOP + HEADER_HEIGHT
+WORKSPACE_TOP = HEADER_BOTTOM + 18
+ACTION_BAR_TOP = WORKSPACE_TOP + CARD_HEIGHT + 18
 CALIBRATION_BUTTON_BOUNDS = (
-    CANVAS_WIDTH - CANVAS_PADDING - ACTION_BUTTON_WIDTH,
+    CANVAS_WIDTH - CANVAS_PADDING - 20 - ACTION_BUTTON_WIDTH,
     ACTION_BAR_TOP + (GUIDANCE_HEIGHT - ACTION_BUTTON_HEIGHT) // 2,
-    CANVAS_WIDTH - CANVAS_PADDING,
+    CANVAS_WIDTH - CANVAS_PADDING - 20,
     ACTION_BAR_TOP + (GUIDANCE_HEIGHT + ACTION_BUTTON_HEIGHT) // 2,
 )
 HEADER_TEXT_X = CANVAS_PADDING
@@ -71,11 +75,12 @@ class PreviewRenderer:
         self._display_scale = max(1.0, min(2.0, display_scale))
         self._fonts = {
             "title": pillow_font(28, bold=True),
-            "header": pillow_font(20, bold=True),
-            "body": pillow_font(16),
+            "header": pillow_font(19, bold=True),
+            "body": pillow_font(14),
+            "camera_title": pillow_font(15, bold=True),
             "label": pillow_font(14, bold=True),
             "small": pillow_font(13),
-            "metric": pillow_font(14),
+            "metric": pillow_font(15, bold=True),
         }
 
     @property
@@ -117,13 +122,13 @@ class PreviewRenderer:
             360,
         )
         draw.text(
-            (HEADER_TEXT_X, 13),
+            (HEADER_TEXT_X, 28),
             title,
             font=self._fonts["title"],
             fill=TEXT,
         )
-        accent = self._guidance_accent(snapshot)
-        draw.ellipse((HEADER_TEXT_X, 50, HEADER_TEXT_X + 8, 58), fill=accent)
+        accent = self._mode_accent(snapshot)
+        draw.ellipse((HEADER_TEXT_X, 71, HEADER_TEXT_X + 8, 79), fill=accent)
         status_text = self._fit_text(
             draw,
             self._mode_title(snapshot.mode),
@@ -131,23 +136,38 @@ class PreviewRenderer:
             HEADER_TEXT_MAX_X - HEADER_TEXT_X - 18,
         )
         draw.text(
-            (HEADER_TEXT_X + 16, 45),
+            (HEADER_TEXT_X + 17, 65),
             status_text,
             font=self._fonts["small"],
             fill=TEXT_BODY,
         )
 
-        camera_health = (
-            "2 CAMERAS ONLINE"
-            if snapshot.all_streams_online
-            else f"CAMERAS  F {'ON' if snapshot.front_online else 'OFF'}  ·  S {'ON' if snapshot.side_online else 'OFF'}"
-        )
+        if snapshot.all_streams_online:
+            camera_health = "2 cameras online"
+            camera_detail = (
+                f"Front {snapshot.front_camera_index}  ·  Side {snapshot.side_camera_index}"
+            )
+        else:
+            camera_health = (
+                f"Front {'online' if snapshot.front_online else 'offline'}"
+                f"  ·  Side {'online' if snapshot.side_online else 'offline'}"
+            )
+            camera_detail = ""
         health_width = self._text_size(draw, camera_health, self._fonts["small"])[0]
-        health_x = CANVAS_WIDTH - CANVAS_PADDING - health_width
+        detail_width = self._text_size(draw, camera_detail, self._fonts["small"])[0]
+        detail_gap = 10 if camera_detail else 0
+        health_x = CANVAS_WIDTH - CANVAS_PADDING - health_width - detail_gap - detail_width
         health_color = STABLE if snapshot.all_streams_online else WARNING
-        draw.ellipse((health_x - 16, 31, health_x - 8, 39), fill=health_color)
-        draw.text((health_x, 26), camera_health, font=self._fonts["small"], fill=TEXT_MUTED)
-        draw.line((CANVAS_PADDING, HEADER_HEIGHT, CANVAS_WIDTH - CANVAS_PADDING, HEADER_HEIGHT), fill=BORDER)
+        draw.ellipse((health_x - 17, 55, health_x - 9, 63), fill=health_color)
+        draw.text((health_x, 49), camera_health, font=self._fonts["small"], fill=TEXT_BODY)
+        if camera_detail:
+            draw.text(
+                (health_x + health_width + detail_gap, 49),
+                camera_detail,
+                font=self._fonts["small"],
+                fill=TEXT_MUTED,
+            )
+        draw.line((CANVAS_PADDING, HEADER_BOTTOM, CANVAS_WIDTH - CANVAS_PADDING, HEADER_BOTTOM), fill=BORDER)
 
     def _draw_calibration_button(
         self,
@@ -176,9 +196,10 @@ class PreviewRenderer:
             outline = ACTION
             text_fill = ACTION_TEXT
         else:
-            label = "Start Calibration"
+            duration = f"{snapshot.calibration_duration_seconds:g}"
+            label = f"Start {duration}s calibration"
             fill = ACTION
-            outline = ACTION
+            outline = None
             text_fill = ACTION_TEXT
 
         draw.rounded_rectangle((x1, y1, x2, y2), radius=8, fill=fill, outline=outline, width=1)
@@ -200,7 +221,7 @@ class PreviewRenderer:
     ) -> None:
         for index, stream in enumerate(streams[:2]):
             x1 = CANVAS_PADDING + index * (FRAME_WIDTH + CARD_GAP)
-            y1 = CANVAS_PADDING + HEADER_HEIGHT
+            y1 = WORKSPACE_TOP
             x2 = x1 + FRAME_WIDTH
             y2 = y1 + CARD_HEIGHT
             draw.rounded_rectangle(
@@ -211,18 +232,18 @@ class PreviewRenderer:
                 width=1,
             )
 
-            title = "Front View" if stream.role == "front" else "Side View"
-            draw.text((x1 + 16, y1 + 17), title, font=self._fonts["label"], fill=TEXT)
-            title_width = self._text_size(draw, title, self._fonts["label"])[0]
+            title = "Front view" if stream.role == "front" else "Side view"
+            draw.text((x1 + 18, y1 + 16), title, font=self._fonts["camera_title"], fill=TEXT)
+            title_width = self._text_size(draw, title, self._fonts["camera_title"])[0]
             backend = stream.backend_name.upper() if stream.backend_name else "NO BACKEND"
-            draw.text((x1 + 26 + title_width, y1 + 18), backend, font=self._fonts["small"], fill=TEXT_MUTED)
+            draw.text((x1 + 27 + title_width, y1 + 17), backend, font=self._fonts["small"], fill=TEXT_MUTED)
 
             status_text, status_fill = self._stream_status(
                 stream,
                 calibration_gating=calibration_gating,
             )
             status_width = self._text_size(draw, status_text, self._fonts["small"])[0]
-            status_x = x2 - 16 - status_width
+            status_x = x2 - 18 - status_width
             draw.ellipse((status_x - 16, y1 + 23, status_x - 8, y1 + 31), fill=status_fill)
             draw.text(
                 (status_x, y1 + 18),
@@ -234,12 +255,14 @@ class PreviewRenderer:
             frame_x = x1 + 1
             frame_y = y1 + STREAM_HEADER_HEIGHT
             canvas.paste(self._frame_image(stream), (frame_x, frame_y))
+            draw.line((x1, frame_y, x2, frame_y), fill=BORDER)
+            draw.line((x1, frame_y + FRAME_HEIGHT, x2, frame_y + FRAME_HEIGHT), fill=BORDER)
             self._draw_stream_summary(
                 draw,
                 stream,
-                x1 + 14,
-                frame_y + FRAME_HEIGHT + 10,
-                x2 - 14,
+                x1 + 18,
+                frame_y + FRAME_HEIGHT + 12,
+                x2 - 18,
                 calibration_gating=calibration_gating,
             )
 
@@ -292,21 +315,28 @@ class PreviewRenderer:
             return
 
         if isinstance(analysis.metrics, FrontMetrics):
+            shoulders = (
+                "Level"
+                if analysis.calibration_ready
+                else self._fmt_deg(analysis.metrics.shoulder_slope_deg)
+            )
+            framing = "Good" if analysis.calibration_ready else "Active"
             metrics = [
                 ("Head tilt", self._fmt_deg(analysis.metrics.head_tilt_deg)),
-                ("Shoulders", self._fmt_deg(analysis.metrics.shoulder_slope_deg)),
-                ("Tracking", "Active"),
+                ("Shoulders", shoulders),
+                ("Framing", framing),
             ]
         elif isinstance(analysis.metrics, SideMetrics):
+            framing = "Good" if analysis.calibration_ready else "Active"
             metrics = [
                 ("Forward head", self._fmt_deg(analysis.metrics.craniovertebral_angle_deg)),
                 ("Head pitch", self._fmt_deg(analysis.metrics.head_pitch_deg)),
-                ("Tracking", "Active"),
+                ("Framing", framing),
             ]
         else:
             metrics = [("Metrics", "Unavailable")]
 
-        column_width = max(1, (max_x - x) // 3)
+        column_width = 144
         for index, (label, value) in enumerate(metrics):
             metric_x = x + index * column_width
             draw.text(
@@ -318,25 +348,25 @@ class PreviewRenderer:
             draw.text(
                 (metric_x, y + 23),
                 value,
-                font=self._fonts["label"],
-                fill=TEXT,
+                font=self._fonts["metric"],
+                fill=TEXT_BODY,
             )
 
     def _draw_guidance_card(self, draw: ImageDraw.ImageDraw, snapshot: "SessionSnapshot") -> None:
         x1 = CANVAS_PADDING
-        y1 = CANVAS_HEIGHT - CANVAS_PADDING - GUIDANCE_HEIGHT
+        y1 = ACTION_BAR_TOP
         x2 = CANVAS_WIDTH - CANVAS_PADDING
-        y2 = CANVAS_HEIGHT - CANVAS_PADDING
+        y2 = CANVAS_HEIGHT - CANVAS_PADDING_BOTTOM
 
         accent = self._guidance_accent(snapshot)
         draw.rounded_rectangle(
             (x1, y1, x2, y2),
-            radius=10,
-            fill=SURFACE_ELEVATED,
+            radius=12,
+            fill=SURFACE,
             outline=BORDER,
             width=1,
         )
-        draw.rounded_rectangle((x1 + 12, y1 + 14, x1 + 16, y2 - 14), radius=2, fill=accent)
+        draw.rounded_rectangle((x1, y1 + 18, x1 + 4, y2 - 18), radius=2, fill=accent)
 
         label: str
         title: str
@@ -355,22 +385,51 @@ class PreviewRenderer:
             body = primary.action_instruction
 
         draw.text(
-            (x1 + 36, y1 + 19),
+            (x1 + 24, y1 + 20),
             label,
             font=self._fonts["small"],
             fill=accent,
         )
-        draw.text((x1 + 36, y1 + 44), title, font=self._fonts["header"], fill=TEXT)
+        draw.text((x1 + 24, y1 + 43), title, font=self._fonts["header"], fill=TEXT)
         self._draw_wrapped_text(
             draw,
             body,
-            (x1 + 36, y1 + 75),
-            max_width=CALIBRATION_BUTTON_BOUNDS[0] - x1 - 66,
-            font=self._fonts["small"],
-            fill=TEXT_BODY,
+            (x1 + 24, y1 + 76),
+            max_width=CALIBRATION_BUTTON_BOUNDS[0] - x1 - 56,
+            font=self._fonts["body"],
+            fill=TEXT_MUTED,
             line_spacing=4,
         )
         self._draw_calibration_button(draw, snapshot)
+        self._draw_calibration_progress(draw, snapshot, x1=x1, y2=y2, x2=x2)
+
+    def _draw_calibration_progress(
+        self,
+        draw: ImageDraw.ImageDraw,
+        snapshot: "SessionSnapshot",
+        *,
+        x1: int,
+        y2: int,
+        x2: int,
+    ) -> None:
+        remaining = snapshot.calibration_seconds_remaining
+        duration = snapshot.calibration_duration_seconds
+        if snapshot.mode != "calibrating" or remaining is None or duration <= 0.0:
+            return
+        progress = max(0.0, min(1.0, 1.0 - remaining / duration))
+        progress_x2 = round(x1 + (x2 - x1) * progress)
+        if progress_x2 > x1:
+            draw.rectangle((x1, y2 - 3, progress_x2, y2), fill=ACTIVE)
+
+    @staticmethod
+    def _mode_accent(snapshot: "SessionSnapshot") -> str:
+        if snapshot.paused:
+            return INACTIVE
+        if not snapshot.all_streams_online or snapshot.mode == "waiting_cameras":
+            return WARNING
+        if snapshot.mode == "alerting":
+            return ALERT
+        return STABLE
 
     def _guidance_accent(self, snapshot: "SessionSnapshot") -> str:
         if snapshot.break_state in {"due", "active"}:
@@ -476,9 +535,17 @@ class PreviewRenderer:
                 "Calibration starts automatically after both views stay ready.",
             )
         if snapshot.mode == "calibrating":
+            if snapshot.calibration_seconds_remaining is not None:
+                remaining = max(0, int(np.ceil(snapshot.calibration_seconds_remaining)))
+                if "Return to the camera view" in snapshot.status_message:
+                    body = f"Return to both camera views. {remaining} seconds remaining."
+                else:
+                    body = f"Both camera views are stable. {remaining} seconds remaining."
+            else:
+                body = "Keep a natural upright posture until calibration finishes."
             return (
                 "Hold still and keep looking forward",
-                "Keep a natural upright posture until calibration finishes.",
+                body,
                 "Monitoring starts automatically after a successful calibration.",
             )
         if snapshot.mode == "paused":
@@ -512,7 +579,7 @@ class PreviewRenderer:
 
     @staticmethod
     def _fmt_deg(value: float | None) -> str:
-        return "n/a" if value is None else f"{value:.1f} deg"
+        return "n/a" if value is None else f"{value:.1f}°"
 
     @staticmethod
     def _text_size(
