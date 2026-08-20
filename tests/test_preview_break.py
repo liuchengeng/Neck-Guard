@@ -10,6 +10,7 @@ from runtime.preview_renderer import (
     CALIBRATION_BUTTON_BOUNDS,
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
+    GUIDANCE_HEIGHT,
     HEADER_TEXT_MAX_X,
     HEADER_TEXT_X,
     PreviewStreamState,
@@ -47,6 +48,12 @@ def make_snapshot(**overrides: object) -> SessionSnapshot:
 
 
 class PreviewBreakTests(unittest.TestCase):
+    def test_calibration_button_is_in_the_bottom_action_bar(self) -> None:
+        _, y1, _, y2 = CALIBRATION_BUTTON_BOUNDS
+
+        self.assertGreaterEqual(y1, CANVAS_HEIGHT - 20 - GUIDANCE_HEIGHT)
+        self.assertLessEqual(y2, CANVAS_HEIGHT - 20)
+
     def test_preview_scales_canvas_and_calibration_hit_target_together(self) -> None:
         renderer = PreviewRenderer(display_scale=1.5)
         snapshot = make_snapshot(
@@ -194,7 +201,7 @@ class PreviewBreakTests(unittest.TestCase):
 
         self.assertEqual(status, "Ready")
         self.assertEqual(fill, STABLE)
-        self.assertIn("Head tilt", draw.text.call_args_list[0].args[1])
+        self.assertEqual(draw.text.call_args_list[0].args[1], "HEAD TILT")
 
 
 if __name__ == "__main__":

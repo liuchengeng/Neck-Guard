@@ -41,10 +41,10 @@ rounded:
   status: 999
 components:
   primary_button: "white 36px action with dark label and 8px radius"
-  command_bar: "flat dark header with one status line, camera health, and one primary action"
+  command_bar: "flat dark header with one status line and camera health"
   camera_workspace: "live frame on a dark surface with a compact title rail and metric footer"
   status_badge: "short text and a semantic dot on a neutral dark surface"
-  action_dock: "neutral dark surface with a 4px semantic rail, one title, and one next action"
+  action_dock: "neutral dark surface with a 4px semantic rail, one instruction, and the calibration action"
   settings_section: "flat grouped fields separated by hairlines rather than cards"
   break_step: "single task row; only the current row receives an active surface"
 ---
@@ -92,9 +92,9 @@ Use Segoe UI first for native Windows rhythm and Microsoft YaHei UI as the CJK-c
 
 ## Components
 
-- Command bar: product name, compact state sentence, camera health, and calibration action.
+- Command bar: product name, compact state sentence, and camera health.
 - Camera workspace: title and backend, state badge, live image, then no more than two metric lines.
-- Action dock: semantic rail, short state label, one instruction, and optional timing or recovery detail.
+- Action dock: semantic rail, short state label, one instruction, and the single calibration action.
 - Primary button: white rounded rectangle. Do not use a pill or a colored fill.
 - Status badge: dark rounded square with a semantic top rail and centered text label.
 - Settings section: heading, optional one-line explanation, aligned controls, and a divider.

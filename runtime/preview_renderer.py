@@ -36,20 +36,24 @@ WINDOW_NAME = "NeckGuard Preview"
 CANVAS_PADDING = 20
 HEADER_HEIGHT = 74
 FRAME_WIDTH = 606
-FRAME_HEIGHT = 326
-CARD_HEIGHT = 438
+FRAME_HEIGHT = 368
+CARD_HEIGHT = 492
 CARD_GAP = 16
-GUIDANCE_HEIGHT = 166
+GUIDANCE_HEIGHT = 112
+STREAM_HEADER_HEIGHT = 54
+ACTION_BUTTON_WIDTH = 190
+ACTION_BUTTON_HEIGHT = 46
 CANVAS_WIDTH = CANVAS_PADDING * 2 + FRAME_WIDTH * 2 + CARD_GAP
 CANVAS_HEIGHT = CANVAS_PADDING * 3 + HEADER_HEIGHT + CARD_HEIGHT + GUIDANCE_HEIGHT
+ACTION_BAR_TOP = CANVAS_HEIGHT - CANVAS_PADDING - GUIDANCE_HEIGHT
 CALIBRATION_BUTTON_BOUNDS = (
-    CANVAS_WIDTH - CANVAS_PADDING - 176,
-    18,
+    CANVAS_WIDTH - CANVAS_PADDING - ACTION_BUTTON_WIDTH,
+    ACTION_BAR_TOP + (GUIDANCE_HEIGHT - ACTION_BUTTON_HEIGHT) // 2,
     CANVAS_WIDTH - CANVAS_PADDING,
-    56,
+    ACTION_BAR_TOP + (GUIDANCE_HEIGHT + ACTION_BUTTON_HEIGHT) // 2,
 )
 HEADER_TEXT_X = CANVAS_PADDING
-HEADER_TEXT_MAX_X = CALIBRATION_BUTTON_BOUNDS[0] - 212
+HEADER_TEXT_MAX_X = CANVAS_WIDTH - 410
 
 
 @dataclass(frozen=True)
@@ -122,7 +126,7 @@ class PreviewRenderer:
         draw.ellipse((HEADER_TEXT_X, 50, HEADER_TEXT_X + 8, 58), fill=accent)
         status_text = self._fit_text(
             draw,
-            f"{self._mode_title(snapshot.mode)}  ·  {snapshot.status_message}",
+            self._mode_title(snapshot.mode),
             self._fonts["small"],
             HEADER_TEXT_MAX_X - HEADER_TEXT_X - 18,
         )
@@ -133,15 +137,13 @@ class PreviewRenderer:
             fill=TEXT_BODY,
         )
 
-        self._draw_calibration_button(draw, snapshot)
-
         camera_health = (
-            "2 / 2 CAMERAS READY"
+            "2 CAMERAS ONLINE"
             if snapshot.all_streams_online
             else f"CAMERAS  F {'ON' if snapshot.front_online else 'OFF'}  ·  S {'ON' if snapshot.side_online else 'OFF'}"
         )
         health_width = self._text_size(draw, camera_health, self._fonts["small"])[0]
-        health_x = CALIBRATION_BUTTON_BOUNDS[0] - 24 - health_width
+        health_x = CANVAS_WIDTH - CANVAS_PADDING - health_width
         health_color = STABLE if snapshot.all_streams_online else WARNING
         draw.ellipse((health_x - 16, 31, health_x - 8, 39), fill=health_color)
         draw.text((health_x, 26), camera_health, font=self._fonts["small"], fill=TEXT_MUTED)
@@ -168,6 +170,11 @@ class PreviewRenderer:
             fill = SURFACE_ACTIVE
             outline = BORDER_STRONG
             text_fill = TEXT_MUTED
+        elif snapshot.mode in {"monitoring", "alerting"}:
+            label = "Recalibrate"
+            fill = ACTION
+            outline = ACTION
+            text_fill = ACTION_TEXT
         else:
             label = "Start Calibration"
             fill = ACTION
@@ -175,7 +182,7 @@ class PreviewRenderer:
             text_fill = ACTION_TEXT
 
         draw.rounded_rectangle((x1, y1, x2, y2), radius=8, fill=fill, outline=outline, width=1)
-        text_width, text_height = self._text_size(draw, label, self._fonts["small"])
+        text_width, text_height = self._text_size(draw, label, self._fonts["label"])
         draw.text(
             (x1 + (x2 - x1 - text_width) / 2, y1 + (y2 - y1 - text_height) / 2 - 1),
             label,
@@ -198,35 +205,34 @@ class PreviewRenderer:
             y2 = y1 + CARD_HEIGHT
             draw.rounded_rectangle(
                 (x1, y1, x2, y2),
-                radius=10,
+                radius=12,
                 fill=SURFACE,
                 outline=BORDER,
                 width=1,
             )
 
             title = "Front View" if stream.role == "front" else "Side View"
-            draw.text((x1 + 14, y1 + 12), title, font=self._fonts["label"], fill=TEXT)
+            draw.text((x1 + 16, y1 + 17), title, font=self._fonts["label"], fill=TEXT)
             title_width = self._text_size(draw, title, self._fonts["label"])[0]
             backend = stream.backend_name.upper() if stream.backend_name else "NO BACKEND"
-            draw.text((x1 + 24 + title_width, y1 + 13), backend, font=self._fonts["small"], fill=TEXT_MUTED)
+            draw.text((x1 + 26 + title_width, y1 + 18), backend, font=self._fonts["small"], fill=TEXT_MUTED)
 
             status_text, status_fill = self._stream_status(
                 stream,
                 calibration_gating=calibration_gating,
             )
-            pill_width = self._text_size(draw, status_text, self._fonts["small"])[0] + 34
-            pill_bounds = (x2 - pill_width - 12, y1 + 8, x2 - 12, y1 + 38)
-            draw.rounded_rectangle(pill_bounds, radius=6, fill=SURFACE_ACTIVE, outline=BORDER, width=1)
-            draw.ellipse((pill_bounds[0] + 10, pill_bounds[1] + 11, pill_bounds[0] + 18, pill_bounds[1] + 19), fill=status_fill)
+            status_width = self._text_size(draw, status_text, self._fonts["small"])[0]
+            status_x = x2 - 16 - status_width
+            draw.ellipse((status_x - 16, y1 + 23, status_x - 8, y1 + 31), fill=status_fill)
             draw.text(
-                (pill_bounds[0] + 24, pill_bounds[1] + 6),
+                (status_x, y1 + 18),
                 status_text,
                 font=self._fonts["small"],
                 fill=TEXT_BODY,
             )
 
             frame_x = x1 + 1
-            frame_y = y1 + 46
+            frame_y = y1 + STREAM_HEADER_HEIGHT
             canvas.paste(self._frame_image(stream), (frame_x, frame_y))
             self._draw_stream_summary(
                 draw,
@@ -286,24 +292,34 @@ class PreviewRenderer:
             return
 
         if isinstance(analysis.metrics, FrontMetrics):
-            lines = [
-                f"Head tilt {self._fmt_deg(analysis.metrics.head_tilt_deg)}   Uneven shoulders {self._fmt_deg(analysis.metrics.shoulder_slope_deg)}",
-                f"Head shift {self._fmt_ratio(analysis.metrics.head_lateral_shift_ratio)}   Shoulder tension {self._fmt_ratio(analysis.metrics.shoulder_raise_ratio)}",
+            metrics = [
+                ("Head tilt", self._fmt_deg(analysis.metrics.head_tilt_deg)),
+                ("Shoulders", self._fmt_deg(analysis.metrics.shoulder_slope_deg)),
+                ("Tracking", "Active"),
             ]
         elif isinstance(analysis.metrics, SideMetrics):
-            lines = [
-                f"Forward head {self._fmt_deg(analysis.metrics.craniovertebral_angle_deg)}   Head pitch {self._fmt_deg(analysis.metrics.head_pitch_deg)}",
-                f"Chin forward {self._fmt_ratio(analysis.metrics.chin_forward_ratio)}   Trunk lean {self._fmt_deg(analysis.metrics.trunk_forward_deg)}",
+            metrics = [
+                ("Forward head", self._fmt_deg(analysis.metrics.craniovertebral_angle_deg)),
+                ("Head pitch", self._fmt_deg(analysis.metrics.head_pitch_deg)),
+                ("Tracking", "Active"),
             ]
         else:
-            lines = ["Metrics unavailable"]
+            metrics = [("Metrics", "Unavailable")]
 
-        for index, line in enumerate(lines):
+        column_width = max(1, (max_x - x) // 3)
+        for index, (label, value) in enumerate(metrics):
+            metric_x = x + index * column_width
             draw.text(
-                (x, y + index * 22),
-                line,
-                font=self._fonts["metric"],
-                fill=TEXT_BODY,
+                (metric_x, y),
+                label.upper(),
+                font=self._fonts["small"],
+                fill=TEXT_MUTED,
+            )
+            draw.text(
+                (metric_x, y + 23),
+                value,
+                font=self._fonts["label"],
+                fill=TEXT,
             )
 
     def _draw_guidance_card(self, draw: ImageDraw.ImageDraw, snapshot: "SessionSnapshot") -> None:
@@ -322,70 +338,39 @@ class PreviewRenderer:
         )
         draw.rounded_rectangle((x1 + 12, y1 + 14, x1 + 16, y2 - 14), radius=2, fill=accent)
 
+        label: str
+        title: str
+        body: str
         if snapshot.break_state in {"due", "active"}:
-            self._draw_break_card(draw, snapshot, x1, y1, x2, y2)
-            return
+            label = "MICRO BREAK"
+            title = self._break_title(snapshot)
+            body = "Relax your shoulders, tuck your chin lightly, then look into the distance."
+        elif snapshot.primary_guidance is None:
+            title, body, _ = self._idle_guidance(snapshot)
+            label = self._guidance_label(snapshot)
+        else:
+            primary = snapshot.primary_guidance
+            label = "ADJUST NOW" if snapshot.guidance_level == "alert" else "CHECK POSTURE"
+            title = primary.title
+            body = primary.action_instruction
 
-        if snapshot.primary_guidance is None:
-            title, body, footer = self._idle_guidance(snapshot)
-            draw.text(
-                (x1 + 30, y1 + 17),
-                self._guidance_label(snapshot),
-                font=self._fonts["small"],
-                fill=accent,
-            )
-            draw.text((x1 + 30, y1 + 43), title, font=self._fonts["header"], fill=TEXT)
-            self._draw_wrapped_text(
-                draw,
-                body,
-                (x1 + 30, y1 + 77),
-                max_width=x2 - x1 - 60,
-                font=self._fonts["body"],
-                fill=TEXT_BODY,
-                line_spacing=6,
-            )
-            draw.text((x1 + 30, y2 - 28), footer, font=self._fonts["small"], fill=TEXT_MUTED)
-            return
-
-        primary = snapshot.primary_guidance
         draw.text(
-            (x1 + 30, y1 + 17),
-            "ADJUST NOW" if snapshot.guidance_level == "alert" else "CHECK POSTURE",
+            (x1 + 36, y1 + 19),
+            label,
             font=self._fonts["small"],
             fill=accent,
         )
-        draw.text((x1 + 30, y1 + 43), primary.title, font=self._fonts["header"], fill=TEXT)
+        draw.text((x1 + 36, y1 + 44), title, font=self._fonts["header"], fill=TEXT)
         self._draw_wrapped_text(
             draw,
-            primary.action_instruction,
-            (x1 + 30, y1 + 77),
-            max_width=x2 - x1 - 60,
-            font=self._fonts["body"],
-            fill=TEXT_BODY,
-            line_spacing=5,
-        )
-
-        if snapshot.secondary_guidance is not None:
-            secondary_text = (
-                f"Also check {snapshot.secondary_guidance.title.lower()}: "
-                f"{snapshot.secondary_guidance.short_action}."
-            )
-            self._draw_wrapped_text(
-                draw,
-                secondary_text,
-                (x1 + 30, y2 - 54),
-                max_width=x2 - x1 - 60,
-                font=self._fonts["small"],
-                fill=TEXT_MUTED,
-                line_spacing=4,
-            )
-
-        draw.text(
-            (x1 + 30, y2 - 28),
-            f"Done when: {primary.done_check}  ·  Source: {primary.source_view}",
+            body,
+            (x1 + 36, y1 + 75),
+            max_width=CALIBRATION_BUTTON_BOUNDS[0] - x1 - 66,
             font=self._fonts["small"],
-            fill=TEXT_MUTED,
+            fill=TEXT_BODY,
+            line_spacing=4,
         )
+        self._draw_calibration_button(draw, snapshot)
 
     def _guidance_accent(self, snapshot: "SessionSnapshot") -> str:
         if snapshot.break_state in {"due", "active"}:
@@ -408,47 +393,11 @@ class PreviewRenderer:
             return "CALIBRATION"
         if snapshot.mode == "paused":
             return "PAUSED"
-        if snapshot.mode in {"waiting_cameras", "awaiting_calibration"}:
-            return "SETUP"
-        return "POSTURE"
-
-    def _draw_break_card(
-        self,
-        draw: ImageDraw.ImageDraw,
-        snapshot: "SessionSnapshot",
-        x1: int,
-        y1: int,
-        x2: int,
-        y2: int,
-    ) -> None:
-        if snapshot.break_state == "active":
-            title = "Micro break in progress"
-            remaining = snapshot.break_seconds_remaining
-            footer = (
-                f"Remaining: {remaining:.0f}s"
-                if remaining is not None
-                else "Hold this reset until the timer finishes."
-            )
-        else:
-            title = self._break_title(snapshot)
-            footer = "Follow the break popup, or use the tray menu to snooze."
-
-        body = "  ".join(
-            f"{index}. {step}"
-            for index, step in enumerate(snapshot.break_steps, start=1)
-        )
-        draw.text((x1 + 30, y1 + 17), "MICRO BREAK", font=self._fonts["small"], fill=ACTIVE)
-        draw.text((x1 + 30, y1 + 43), title, font=self._fonts["header"], fill=TEXT)
-        self._draw_wrapped_text(
-            draw,
-            body,
-            (x1 + 30, y1 + 77),
-            max_width=x2 - x1 - 60,
-            font=self._fonts["body"],
-            fill=TEXT_BODY,
-            line_spacing=6,
-        )
-        draw.text((x1 + 30, y2 - 28), footer, font=self._fonts["small"], fill=TEXT_MUTED)
+        if snapshot.mode == "waiting_cameras":
+            return "CAMERA SETUP"
+        if snapshot.mode == "awaiting_calibration":
+            return "NEXT STEP"
+        return "MONITORING"
 
     @staticmethod
     def _break_title(snapshot: "SessionSnapshot") -> str:
@@ -516,20 +465,20 @@ class PreviewRenderer:
             )
         if snapshot.mode == "awaiting_calibration":
             return (
-                "Calibrate an upright posture first",
-                "Sit in a natural, relaxed, upright position, then click Start Calibration above or press C.",
+                "Sit upright and look forward",
+                "Keep both shoulders relaxed and hold your head naturally.",
                 "After calibration, reminders are based on your personal baseline.",
             )
         if snapshot.mode == "arming":
             return (
-                "Preparing calibration",
-                "Hold an upright sitting posture while both views pass landmark and camera setup checks.",
+                "Hold still and keep looking forward",
+                "Both camera views must remain stable before calibration begins.",
                 "Calibration starts automatically after both views stay ready.",
             )
         if snapshot.mode == "calibrating":
             return (
-                "Calibrating - hold steady",
-                "Keep a natural upright posture. Avoid turning, looking down, or shrugging until calibration ends.",
+                "Hold still and keep looking forward",
+                "Keep a natural upright posture until calibration finishes.",
                 "Monitoring starts automatically after a successful calibration.",
             )
         if snapshot.mode == "paused":
@@ -553,7 +502,7 @@ class PreviewRenderer:
     def _mode_title(mode: str) -> str:
         return {
             "waiting_cameras": "Waiting for cameras",
-            "awaiting_calibration": "Awaiting calibration",
+            "awaiting_calibration": "Ready to calibrate",
             "arming": "Preparing calibration",
             "calibrating": "Calibrating",
             "monitoring": "Monitoring",
@@ -564,10 +513,6 @@ class PreviewRenderer:
     @staticmethod
     def _fmt_deg(value: float | None) -> str:
         return "n/a" if value is None else f"{value:.1f} deg"
-
-    @staticmethod
-    def _fmt_ratio(value: float | None) -> str:
-        return "n/a" if value is None else f"{value:.2f}"
 
     @staticmethod
     def _text_size(
