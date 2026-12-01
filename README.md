@@ -2,7 +2,7 @@
 
 NeckGuard is a Windows daily-use dual-camera posture reminder for shoulder and neck strain risk.
 
-The current version is no longer a simple landmark demo. It runs as a tray-based desktop app that:
+It runs as a tray-based desktop app that:
 
 - Uses front-view and side-view cameras at the same time.
 - Starts monitoring only after a manual upright-posture calibration.
@@ -12,8 +12,6 @@ The current version is no longer a simple landmark demo. It runs as a tray-based
 - Sends lightweight tray notifications and short sounds when posture stays outside the threshold.
 
 ## Current Scope
-
-This repository is now a daily-use desktop app rather than the original pose monitor MVP.
 
 Main entry points:
 
@@ -54,7 +52,6 @@ Neck-Guard/
 |-- DESIGN.md
 |-- requirements.txt
 |-- build_windows.ps1
-|-- .env.example
 |-- camera/
 |   `-- capture.py
 |-- runtime/
@@ -152,7 +149,7 @@ Desktop/NeckGuard.lnk
 - Double-click the tray icon to reopen the preview window after closing it.
 - Use the tray menu to start calibration, start or snooze a micro break, pause monitoring, show or hide the preview, enable startup launch, or open settings.
 - The default full-alert trigger duration is `3.0` seconds.
-- Sensitivity supports `low`, `normal`, and `high`; `normal` is now more forgiving than the initial baseline, `high` is more sensitive, and `low` is the most conservative.
+- Sensitivity supports `low`, `normal`, and `high`; `high` is the most sensitive, while `low` is the most conservative.
 - The side camera visible side can be set to `auto`, `left`, or `right`; `auto` is the default. Changing it requires recalibration.
 - Front and side camera indices can be changed in Settings. They must be different; saving restarts both camera streams and requires recalibration.
 - Break reminders are enabled by default every `30` minutes. When due, a `NeckGuard Break` popup opens automatically, starts the configured countdown, highlights the three follow-along actions, and offers a `10` minute snooze. Dismissing the popup keeps it closed for that reminder; snoozing schedules the next reminder.
@@ -170,7 +167,7 @@ The posture baseline is kept only in the current process memory. Restarting the 
 
 Metrics diagnostics record timestamps, posture metrics, deviations, warning or alert causes, break reminder events, calibration quality issues, and calibration outcomes. They do not save images or video frames. The JSONL log rotates at 10 MB and keeps three backups.
 
-No environment variables are required now. `.env.example` records the current local configuration policy.
+No environment variables are required.
 
 ## Validation
 

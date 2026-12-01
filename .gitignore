@@ -13,10 +13,9 @@ scratch/
 artifacts/
 *.tmp
 
-# Env & secrets
+# Secrets
 .env
 .env.*
-!.env.example
 *.pem
 *.key
 

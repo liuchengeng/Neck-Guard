@@ -1,6 +1,6 @@
 # Contributing Guide
 
-This repository is now a Windows tray application, not the original single-file posture detection prototype. Contributions should prioritize runnable, packageable, and maintainable changes.
+This repository is a Windows tray application. Contributions should prioritize runnable, packageable, and maintainable changes.
 
 ## Branch Policy
 
